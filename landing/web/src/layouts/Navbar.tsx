@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { NAV } from "../data/site";
+import { CONTACT, NAV } from "../data/site";
 import { Wordmark } from "../components/Logo";
 
 export function Navbar() {
@@ -47,7 +47,7 @@ export function Navbar() {
             <Wordmark tone="white" className="h-[1.35rem] w-auto lg:h-6" />
           </a>
 
-          <ul className="hidden items-center gap-6 xl:flex">
+          <ul className="hidden items-center gap-5 xl:flex">
             {NAV.map((item) => (
               <li key={item.href}>
                 <a
@@ -62,10 +62,10 @@ export function Navbar() {
 
           <div className="flex items-center gap-3">
             <a
-              href="#empezar"
+              href={CONTACT.access}
               className="rounded-[var(--radius-pill)] bg-lime px-4 py-2.5 text-[0.7rem] font-semibold tracking-[0.1em] text-ink uppercase transition-transform duration-200 hover:-translate-y-0.5 max-[359px]:hidden sm:px-5 sm:text-[0.76rem] sm:tracking-[0.12em]"
             >
-              Empezar
+              Pedir acceso
             </a>
 
             <button
@@ -91,7 +91,7 @@ export function Navbar() {
       <div
         id="menu-movil"
         hidden={!open}
-        className="fixed inset-0 z-40 bg-ink pt-24 pb-10 grid-paper grid-paper-dark xl:hidden"
+        className="fixed inset-0 z-40 overflow-y-auto bg-ink pt-24 pb-10 grid-paper grid-paper-dark xl:hidden"
       >
         <ul className="mx-auto flex max-w-md flex-col gap-1 px-7">
           {NAV.map((item, i) => (
@@ -99,7 +99,7 @@ export function Navbar() {
               <a
                 href={item.href}
                 onClick={() => setOpen(false)}
-                className="block border-b border-white/10 py-4 font-display text-2xl text-white transition-colors hover:text-lime"
+                className="block border-b border-white/10 py-3.5 font-display text-xl text-white transition-colors hover:text-lime"
               >
                 <span className="mr-3 align-middle text-[0.7rem] text-white/55">
                   {String(i + 1).padStart(2, "0")}
@@ -110,11 +110,11 @@ export function Navbar() {
           ))}
           <li className="mt-7">
             <a
-              href="#empezar"
+              href={CONTACT.access}
               onClick={() => setOpen(false)}
               className="block rounded-[var(--radius-pill)] bg-lime px-6 py-4 text-center text-sm font-semibold tracking-[0.14em] text-ink uppercase"
             >
-              Empezar
+              Pedir acceso
             </a>
           </li>
         </ul>

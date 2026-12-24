@@ -2,17 +2,17 @@
 
 /* ------------------------------------------------------------------
    Sistema visual T4KASH
-   Paleta y tipografia salen del Manual de Identidad Visual (paginas
-   "Paleta de colores" y "Tipografia y jerarquia").
+   Los colores son los de docs/MANUAL_DE_MARCA.md. La tipografia sigue
+   pendiente de una decision de marca y de licencia.
    ------------------------------------------------------------------ */
 @theme {
   --color-ink: #191919;
   --color-ink-2: #202020;
-  --color-lime: #c1ff72;
+  --color-lime: #b9ff66;
   --color-violet: #5749fd;
   --color-blue: #0a74ff;
-  --color-pink: #ff1d7c;
-  --color-paper: #f6f6f4;
+  --color-paper: #f7f8fc;
+  --color-muted: #5e6070;
 
   --font-display: "Cosmic Octo", "Rubik", "Arial Black", system-ui, sans-serif;
   --font-body: "Codec Pro", "Outfit", "Futura", system-ui, -apple-system, sans-serif;
@@ -61,8 +61,10 @@
   h1, h2, h3, h4 {
     font-family: var(--font-display);
     font-weight: 900;
-    letter-spacing: -0.02em;
-    line-height: 0.92;
+    letter-spacing: -0.01em;
+    /* Rubik 900 en mayusculas trae un espacio angosto: sin esto las palabras se pegan. */
+    word-spacing: 0.14em;
+    line-height: 0.96;
     text-transform: uppercase;
     text-wrap: balance;
   }
@@ -147,9 +149,4 @@
   .no-scrollbar::-webkit-scrollbar {
     display: none;
   }
-}
-
-@keyframes t4-marquee {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
 }

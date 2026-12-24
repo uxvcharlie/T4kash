@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
 import { SCREENS } from "../data/screens";
 import { Eyebrow, Phone } from "../components/Ui";
-import { Reveal } from "../components/Reveal";
 
 export function ProductShowcase() {
   const [active, setActive] = useState(0);
@@ -26,11 +25,10 @@ export function ProductShowcase() {
     <section id="producto" className="bg-paper py-14 grid-paper sm:py-20 lg:py-28">
       <div className="mx-auto max-w-[86rem] px-5 sm:px-7 lg:px-10">
         <div className="max-w-3xl">
-          <Eyebrow>El producto</Eyebrow>
-          <h2 className="mt-6 text-[clamp(2.1rem,5.6vw,3.9rem)]">Así se ve por dentro.</h2>
-          <p className="mt-6 max-w-2xl text-lg leading-relaxed text-ink/70">
-            Todas las capturas de esta página salen de la aplicación funcionando. Nada está
-            maquetado para la ocasión.
+          <Eyebrow>La app</Eyebrow>
+          <h2 className="mt-6 text-[clamp(1.9rem,5.6vw,3.9rem)]">Así se ve por dentro.</h2>
+          <p className="mt-6 max-w-2xl text-lg leading-relaxed text-muted">
+            Son capturas de la aplicación funcionando. Solo les borramos datos personales.
           </p>
         </div>
 
@@ -74,7 +72,7 @@ export function ProductShowcase() {
               className="mt-10 max-w-lg"
             >
               <h3 className="text-[clamp(1.8rem,3.4vw,2.8rem)]">{screen.label}</h3>
-              <p className="mt-4 text-lg leading-relaxed text-ink/70">{screen.d}</p>
+              <p className="mt-4 text-lg leading-relaxed text-muted">{screen.d}</p>
 
               <p className="mt-10 font-display text-[0.72rem] tracking-[0.14em] text-ink/60">
                 {String(active + 1).padStart(2, "0")} <span className="text-ink/60">/</span>{" "}
@@ -107,19 +105,12 @@ export function ProductShowcase() {
               <li key={s.id} className="w-[63vw] max-w-[16rem] shrink-0 snap-center">
                 <Phone src={s.src} alt={`Pantalla ${s.label} de T4KASH`} />
                 <h3 className="mt-5 text-lg">{s.label}</h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-ink/65">{s.d}</p>
+                <p className="mt-1.5 text-sm leading-relaxed text-muted">{s.d}</p>
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-sm text-ink/60">Deslizá para ver el resto de las pantallas.</p>
+          <p className="mt-2 text-sm text-muted">Deslizá para ver el resto de las pantallas.</p>
         </div>
-
-        <Reveal>
-          <p className="mt-12 text-sm text-ink/60">
-            Disponible como aplicación Android (7.0 o superior). Todavía no hay descarga pública: el
-            MVP está en evaluación.
-          </p>
-        </Reveal>
       </div>
     </section>
   );
