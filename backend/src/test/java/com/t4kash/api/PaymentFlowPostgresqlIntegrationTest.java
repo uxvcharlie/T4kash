@@ -232,6 +232,11 @@ class PaymentFlowPostgresqlIntegrationTest {
         String token = column(job, "referencia_proveedor");
         providerReports(token, "REGISTERED");
         org.mockito.Mockito.clearInvocations(pagaditoClient);
+        // Al volver, la app consulta el estado antes de que el cliente toque nada.
+        mockMvc.perform(post("/api/payments/{id}/refresh", job.paymentId())
+                        .header(HttpHeaders.AUTHORIZATION, job.client().bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.puedePagar").value(true));
 
         checkout(job)
                 .andExpect(status().isOk())

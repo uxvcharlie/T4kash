@@ -65,8 +65,10 @@ public class PaymentService {
     public static final String JOB_CASH_CONFIRMATION_PENDING = "PAGO_EFECTIVO_PENDIENTE";
     private static final String JOB_FINISHED = "FINALIZADO";
 
+    /** PAGO_REGISTRADO es un enlace abierto sin pagar: se vuelve a entregar el mismo. */
     private static final Set<String> RETRYABLE_STATES = Set.of(
-            PAYMENT_PENDING, "PAGO_FALLIDO", "PAGO_CANCELADO", "PAGO_EXPIRADO", "PAGO_REVOCADO"
+            PAYMENT_PENDING, "PAGO_REGISTRADO", "PAGO_FALLIDO", "PAGO_CANCELADO", "PAGO_EXPIRADO",
+            "PAGO_REVOCADO"
     );
     private static final Set<String> TERMINAL_PROVIDER_STATES = Set.of(
             "PAGO_FALLIDO", "PAGO_CANCELADO", "PAGO_EXPIRADO", "PAGO_REVOCADO"
