@@ -50,9 +50,13 @@ data class MarketplaceUiState(
     val applicationsError: String? = null,
     val updatingApplicationId: Int? = null,
     val applicationActionMessage: String? = null,
+    /** Trabajo recién creado al aceptar una postulación; la pantalla lo abre y lo limpia. */
+    val acceptedJobId: Int? = null,
     val jobs: List<JobDto> = emptyList(),
     val isLoadingJobs: Boolean = false,
     val jobsError: String? = null,
+    /** Entregas de los trabajos en proceso, por trabajo. Falta el que no se pudo cargar. */
+    val activeDeliveries: Map<Int, List<DeliveryDto>> = emptyMap(),
     val cancellingJobId: Int? = null,
     val jobCancelError: String? = null,
     val jobCancelMessage: String? = null,

@@ -210,6 +210,11 @@ internal class DeliveryActions(
                                         "PAGO_EFECTIVO_PENDIENTE"
                                     } else {
                                         "FINALIZADO"
+                                    },
+                                    pago = if (cashPayment) {
+                                        it.pago
+                                    } else {
+                                        it.pago?.copy(estadoPago = "PAGO_LIBERADO")
                                     }
                                 )
                             } else {

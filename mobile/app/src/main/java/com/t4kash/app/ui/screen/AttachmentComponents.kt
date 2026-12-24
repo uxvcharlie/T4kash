@@ -83,7 +83,7 @@ fun AttachmentPickerSection(
     ) { uris ->
         val availableSlots = MAX_ATTACHMENTS_PER_ACTION - attachments.size
         if (availableSlots <= 0) {
-            onError("Puedes agregar hasta $MAX_ATTACHMENTS_PER_ACTION archivos.")
+            onError("Podés agregar hasta $MAX_ATTACHMENTS_PER_ACTION archivos.")
             return@rememberLauncherForActivityResult
         }
         isReading = true
@@ -129,7 +129,7 @@ fun AttachmentPickerSection(
                 color = T4Text
             )
             Text(
-                text = "PDF, imagen, TXT, Word o ZIP. Maximo 10 MB por archivo.",
+                text = "PDF, imagen, TXT, Word o ZIP. Máximo 10 MB por archivo.",
                 style = MaterialTheme.typography.bodySmall,
                 color = T4TextMuted
             )
@@ -314,7 +314,7 @@ private fun Context.readPendingAttachment(uri: Uri): AttachmentReadResult {
         }
         if (copiedBytes == 0L) {
             temporaryFile.delete()
-            AttachmentReadResult.Error("${metadata.name} esta vacio.")
+            AttachmentReadResult.Error("${metadata.name} está vacío.")
         } else {
             AttachmentReadResult.Success(
                 PendingAttachment(
