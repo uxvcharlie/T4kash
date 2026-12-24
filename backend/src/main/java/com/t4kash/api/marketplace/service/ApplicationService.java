@@ -1,7 +1,9 @@
 package com.t4kash.api.marketplace.service;
 
+import com.t4kash.api.communication.entity.TipoNotificacion;
 import com.t4kash.api.communication.service.ConversationService;
 import com.t4kash.api.communication.service.NotificationService;
+import com.t4kash.api.config.PaginationSupport;
 import com.t4kash.api.exception.ForbiddenOperationException;
 import com.t4kash.api.exception.AccountNotVerifiedException;
 import com.t4kash.api.exception.ResourceConflictException;
@@ -15,6 +17,7 @@ import com.t4kash.api.marketplace.dto.JobResponse;
 import com.t4kash.api.marketplace.entity.Postulacion;
 import com.t4kash.api.marketplace.entity.Tarea;
 import com.t4kash.api.marketplace.entity.TrabajoAsignado;
+import com.t4kash.api.marketplace.repository.ApplicationKeysProjection;
 import com.t4kash.api.marketplace.repository.PostulacionRepository;
 import com.t4kash.api.marketplace.repository.TrabajoAsignadoRepository;
 import com.t4kash.api.marketplace.repository.UsuarioEstudianteRepository;
@@ -24,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Gestiona el ciclo de las postulaciones, desde su creacion hasta su
@@ -37,10 +41,17 @@ public class ApplicationService {
     private static final String ESTADO_POSTULACION_PENDIENTE = "PENDIENTE";
     private static final String ESTADO_POSTULACION_ACEPTADA = "ACEPTADA";
     private static final String ESTADO_POSTULACION_RECHAZADA = "RECHAZADA";
+    private static final String ESTADO_POSTULACION_RETIRADA = "RETIRADA";
     private static final String ESTADO_POSTULACION_CANCELADA_LIMITE = "CANCELADA_LIMITE";
     private static final String ESTADO_POSTULACION_CANCELADA_TAREA = "CANCELADA_TAREA";
     private static final String ESTADO_TRABAJO_EN_PROCESO = "EN_PROCESO";
     private static final String ESTADO_TRABAJO_PENDIENTE_PAGO = "PENDIENTE_PAGO";
+    /** Trabajos que ocupan uno de los cupos del estudiante. */
+    private static final Set<String> ACTIVE_JOB_STATES = Set.of(
+            ESTADO_TRABAJO_EN_PROCESO,
+            ESTADO_TRABAJO_PENDIENTE_PAGO,
+            PaymentService.JOB_CASH_CONFIRMATION_PENDING
+    );
     private static final int MAX_ACTIVE_JOBS = 2;
     private static final int MAX_APPLICATION_ATTEMPTS = 3;
 
@@ -89,19 +100,31 @@ public class ApplicationService {
     }
 
     @Transactional(readOnly = true)
-    public List<ApplicationResponse> listApplications(Integer currentUserId, Integer idTarea) {
+    public List<ApplicationResponse> listApplications(
+            Integer currentUserId,
+            Integer idTarea,
+            int page,
+            int size
+    ) {
         Tarea tarea = taskService.findTaskEntity(idTarea);
         taskService.requireTaskOwner(tarea, currentUserId);
-        return postulacionRepository.findByIdTareaOrderByFechaPostulacionDesc(idTarea)
+        return postulacionRepository
+                .findByIdTareaOrderByFechaPostulacionDescIdPostulacionDesc(
+                        idTarea,
+                        PaginationSupport.page(page, size)
+                )
                 .stream()
                 .map(ApplicationResponse::fromEntity)
                 .toList();
     }
 
     @Transactional(readOnly = true)
-    public List<ApplicationResponse> listMyApplications(Integer currentUserId) {
+    public List<ApplicationResponse> listMyApplications(Integer currentUserId, int page, int size) {
         return postulacionRepository
-                .findByIdEstudianteOrderByFechaPostulacionDesc(currentUserId)
+                .findByIdEstudianteOrderByFechaPostulacionDescIdPostulacionDesc(
+                        currentUserId,
+                        PaginationSupport.page(page, size)
+                )
                 .stream()
                 .map(ApplicationResponse::fromEntity)
                 .toList();
@@ -166,8 +189,10 @@ public class ApplicationService {
         Postulacion savedApplication = postulacionRepository.save(postulacion);
         notificationService.create(
                 tarea.getIdCliente(),
-                "Nueva postulacion",
-                "Recibiste una postulacion para " + tarea.getTitulo() + "."
+                "Nueva postulación",
+                "Recibiste una postulación para " + tarea.getTitulo() + ".",
+                TipoNotificacion.POSTULACION,
+                idTarea
         );
         return ApplicationResponse.fromEntity(savedApplication);
     }
@@ -239,16 +264,20 @@ public class ApplicationService {
         conversationService.ensureForAcceptedApplication(savedApplication, savedJob);
         notificationService.create(
                 tarea.getIdCliente(),
-                "Tarea rapida tomada",
-                "Un estudiante tomo " + tarea.getTitulo() + "."
+                "Tarea rápida tomada",
+                "Un estudiante tomó " + tarea.getTitulo() + ".",
+                TipoNotificacion.TRABAJO,
+                savedJob.getIdTrabajo()
         );
         notificationService.create(
                 currentUserId,
-                "Tarea rapida asignada",
-                "Ya puedes coordinar y completar " + tarea.getTitulo() + "."
+                "Tarea rápida asignada",
+                "Ya podés coordinar y completar " + tarea.getTitulo() + ".",
+                TipoNotificacion.TRABAJO,
+                savedJob.getIdTrabajo()
         );
 
-        JobResponse response = JobResponse.fromEntity(savedJob);
+        JobResponse response = JobResponse.fromEntity(savedJob, tarea);
         if (paymentService == null) {
             return response;
         }
@@ -272,19 +301,23 @@ public class ApplicationService {
             Integer idPostulacion,
             String paymentMethod
     ) {
-        Postulacion postulacion = findApplication(idPostulacion);
-        Tarea tarea = taskService.findTaskEntity(postulacion.getIdTarea());
+        // Se bloquea en el mismo orden que al tomar una tarea rapida: tarea, estudiante y
+        // postulacion. Asi una postulacion no se retira ni se acepta dos veces a la vez.
+        ApplicationKeysProjection keys = postulacionRepository.findKeysByIdPostulacion(idPostulacion)
+                .orElseThrow(this::applicationNotFound);
+        Tarea tarea = taskService.findTaskEntityForUpdate(keys.getIdTarea());
         taskService.requireTaskOwner(tarea, currentUserId);
+        estudianteRepository.findByIdForUpdate(keys.getIdEstudiante())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "El perfil estudiantil indicado no existe."
+                ));
+        Postulacion postulacion = findApplicationForUpdate(idPostulacion);
         if (!ESTADO_POSTULACION_PENDIENTE.equals(postulacion.getEstadoPostulacion())) {
             throw new ResourceConflictException("Solo se pueden aceptar postulaciones pendientes.");
         }
         if (trabajoRepository.findByIdTarea(postulacion.getIdTarea()).isPresent()) {
             throw new ResourceConflictException("Esta tarea ya tiene un trabajo asignado.");
         }
-        estudianteRepository.findByIdForUpdate(postulacion.getIdEstudiante())
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "El perfil estudiantil indicado no existe."
-                ));
         long currentJobs = activeJobs(postulacion.getIdEstudiante());
         if (currentJobs >= MAX_ACTIVE_JOBS) {
             throw new ResourceConflictException(
@@ -326,10 +359,12 @@ public class ApplicationService {
         );
         notificationService.create(
                 postulacion.getIdEstudiante(),
-                "Postulacion aceptada",
-                "Fuiste seleccionado para " + tarea.getTitulo() + "."
+                "Postulación aceptada",
+                "Fuiste seleccionado para " + tarea.getTitulo() + ".",
+                TipoNotificacion.TRABAJO,
+                savedJob.getIdTrabajo()
         );
-        JobResponse response = JobResponse.fromEntity(savedJob);
+        JobResponse response = JobResponse.fromEntity(savedJob, tarea);
         if (paymentService == null) {
             return response;
         }
@@ -344,7 +379,7 @@ public class ApplicationService {
 
     @Transactional
     public ApplicationResponse rejectApplication(Integer currentUserId, Integer idPostulacion) {
-        Postulacion postulacion = findApplication(idPostulacion);
+        Postulacion postulacion = findApplicationForUpdate(idPostulacion);
         Tarea tarea = taskService.findTaskEntity(postulacion.getIdTarea());
         taskService.requireTaskOwner(tarea, currentUserId);
         if (!ESTADO_POSTULACION_PENDIENTE.equals(postulacion.getEstadoPostulacion())) {
@@ -354,15 +389,34 @@ public class ApplicationService {
         Postulacion savedApplication = postulacionRepository.save(postulacion);
         notificationService.create(
                 postulacion.getIdEstudiante(),
-                "Postulacion no seleccionada",
-                "Tu postulacion para " + tarea.getTitulo() + " fue rechazada."
+                "Postulación no seleccionada",
+                "Tu postulación para " + tarea.getTitulo() + " fue rechazada.",
+                TipoNotificacion.POSTULACION,
+                tarea.getIdTarea()
         );
         return ApplicationResponse.fromEntity(savedApplication);
     }
 
-    private Postulacion findApplication(Integer idPostulacion) {
-        return postulacionRepository.findById(idPostulacion)
-                .orElseThrow(() -> new ResourceNotFoundException("La postulacion indicada no existe."));
+    @Transactional
+    public ApplicationResponse withdrawApplication(Integer currentUserId, Integer idPostulacion) {
+        Postulacion postulacion = findApplicationForUpdate(idPostulacion);
+        if (!postulacion.getIdEstudiante().equals(currentUserId)) {
+            throw new ForbiddenOperationException("Solo podés retirar tus propias postulaciones.");
+        }
+        if (!ESTADO_POSTULACION_PENDIENTE.equals(postulacion.getEstadoPostulacion())) {
+            throw new ResourceConflictException("Solo podés retirar postulaciones pendientes.");
+        }
+        postulacion.setEstadoPostulacion(ESTADO_POSTULACION_RETIRADA);
+        return ApplicationResponse.fromEntity(postulacionRepository.save(postulacion));
+    }
+
+    private Postulacion findApplicationForUpdate(Integer idPostulacion) {
+        return postulacionRepository.findByIdForUpdate(idPostulacion)
+                .orElseThrow(this::applicationNotFound);
+    }
+
+    private ResourceNotFoundException applicationNotFound() {
+        return new ResourceNotFoundException("La postulacion indicada no existe.");
     }
 
     private void rejectRemainingApplications(Postulacion acceptedApplication) {
@@ -425,19 +479,7 @@ public class ApplicationService {
     }
 
     private long activeJobs(Integer studentId) {
-        long inProgress = trabajoRepository.countByIdEstudianteAndEstadoTrabajo(
-                studentId,
-                ESTADO_TRABAJO_EN_PROCESO
-        );
-        long awaitingPayment = trabajoRepository.countByIdEstudianteAndEstadoTrabajo(
-                studentId,
-                ESTADO_TRABAJO_PENDIENTE_PAGO
-        );
-        long awaitingCashConfirmation = trabajoRepository.countByIdEstudianteAndEstadoTrabajo(
-                studentId,
-                PaymentService.JOB_CASH_CONFIRMATION_PENDING
-        );
-        return inProgress + awaitingPayment + awaitingCashConfirmation;
+        return trabajoRepository.countByIdEstudianteAndEstadoTrabajoIn(studentId, ACTIVE_JOB_STATES);
     }
 
     private void requireVerifiedAssignmentParticipants(

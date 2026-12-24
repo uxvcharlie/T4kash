@@ -1,5 +1,6 @@
 package com.t4kash.api.network.service;
 
+import com.t4kash.api.communication.entity.TipoNotificacion;
 import com.t4kash.api.communication.service.NotificationService;
 import com.t4kash.api.exception.ForbiddenOperationException;
 import com.t4kash.api.exception.ResourceConflictException;
@@ -171,8 +172,10 @@ class NetworkServiceTest {
         assertNull(response.contenido());
         verify(notificationService).create(
                 eq(2),
-                eq("Compartieron tu publicacion"),
-                any()
+                eq("Compartieron tu publicación"),
+                any(),
+                eq(TipoNotificacion.RED),
+                eq(8)
         );
     }
 
@@ -212,7 +215,7 @@ class NetworkServiceTest {
         service.setReaction(1, 10, "apoyo");
 
         assertEquals("APOYO", reaction.getTipoReaccion());
-        verify(notificationService, never()).create(any(), any(), any());
+        verify(notificationService, never()).create(any(), any(), any(), any(), any());
     }
 
     @Test

@@ -9,7 +9,9 @@ public record NotificationResponse(
         String titulo,
         String mensaje,
         boolean leida,
-        LocalDateTime fechaCreacion
+        LocalDateTime fechaCreacion,
+        String tipo,
+        Integer idReferencia
 ) {
     public static NotificationResponse fromEntity(Notificacion notification) {
         return new NotificationResponse(
@@ -17,7 +19,9 @@ public record NotificationResponse(
                 notification.getTitulo(),
                 notification.getMensaje(),
                 notification.isLeida(),
-                notification.getFechaCreacion()
+                notification.getFechaCreacion(),
+                notification.getTipo(),
+                notification.getIdReferencia()
         );
     }
 }

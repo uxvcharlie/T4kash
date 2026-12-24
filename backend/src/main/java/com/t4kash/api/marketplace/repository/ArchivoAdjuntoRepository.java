@@ -21,6 +21,11 @@ public interface ArchivoAdjuntoRepository extends JpaRepository<ArchivoAdjunto, 
             String estadoArchivo
     );
 
+    List<ArchivoAdjunto> findByIdVerificacionInAndEstadoArchivoOrderByFechaSubidaDesc(
+            List<Integer> idVerificaciones,
+            String estadoArchivo
+    );
+
     List<ArchivoAdjunto> findByIdVerificacionAndEstadoArchivoOrderByFechaSubidaDesc(
             Integer idVerificacion,
             String estadoArchivo

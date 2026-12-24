@@ -271,7 +271,7 @@ class PaymentServiceTest {
 
         assertEquals("FONDOS_RETENIDOS", response.estadoPago());
         assertEquals("EN_PROCESO", job.getEstadoTrabajo());
-        verify(ledgerService, never()).registerDuplicateCharge(any(), any());
+        verify(ledgerService, never()).registerChargeToRefund(any(), any(), any());
     }
 
     @Test

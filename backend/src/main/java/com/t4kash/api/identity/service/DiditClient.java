@@ -14,10 +14,10 @@ import org.springframework.web.client.RestClientResponseException;
 
 import java.net.http.HttpClient;
 import java.time.Duration;
-import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -221,14 +221,13 @@ public class DiditClient {
             return null;
         }
         try {
-            return OffsetDateTime.parse(value).withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime();
-        } catch (Exception ignored) {
-            try {
-                return LocalDateTime.ofInstant(Instant.parse(value), ZoneOffset.UTC);
-            } catch (Exception exception) {
-                LOGGER.debug("Didit devolvio una fecha no reconocida.");
-                return null;
-            }
+            // En la zona del proceso, porque se compara con LocalDateTime.now().
+            return OffsetDateTime.parse(value)
+                    .atZoneSameInstant(ZoneId.systemDefault())
+                    .toLocalDateTime();
+        } catch (DateTimeParseException exception) {
+            LOGGER.debug("Didit devolvio una fecha no reconocida.");
+            return null;
         }
     }
 

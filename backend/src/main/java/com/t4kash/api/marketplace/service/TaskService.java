@@ -20,10 +20,14 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.time.Duration;
 import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * Gestiona el ciclo de una Tarea: categorias, operaciones CRUD, cancelacion y
@@ -86,7 +90,23 @@ public class TaskService {
     @Transactional(readOnly = true)
     public List<TaskResponse> listTasks(int page, int size) {
         return tareaRepository
-                .findAllByOrderByFechaPublicacionDesc(PaginationSupport.page(page, size))
+                .findByEstadoTareaOrderByFechaPublicacionDescIdTareaDesc(
+                        ESTADO_TAREA_PUBLICADA,
+                        PaginationSupport.page(page, size)
+                )
+                .stream()
+                .map(TaskResponse::fromEntity)
+                .toList();
+    }
+
+    /** Todas las tareas de quien consulta, en cualquier estado. */
+    @Transactional(readOnly = true)
+    public List<TaskResponse> listMyTasks(Integer currentUserId, int page, int size) {
+        return tareaRepository
+                .findByIdClienteOrderByFechaPublicacionDescIdTareaDesc(
+                        currentUserId,
+                        PaginationSupport.page(page, size)
+                )
                 .stream()
                 .map(TaskResponse::fromEntity)
                 .toList();
@@ -94,12 +114,17 @@ public class TaskService {
 
     @Transactional
     public List<TaskResponse> listTasksForAdmin() {
-        return listTasks();
+        return listTasksForAdmin(0, PaginationSupport.DEFAULT_SIZE);
     }
 
-    @Transactional
+    /** Moderacion ve las publicaciones en cualquier estado. */
+    @Transactional(readOnly = true)
     public List<TaskResponse> listTasksForAdmin(int page, int size) {
-        return listTasks(page, size);
+        return tareaRepository
+                .findAllByOrderByFechaPublicacionDesc(PaginationSupport.page(page, size))
+                .stream()
+                .map(TaskResponse::fromEntity)
+                .toList();
     }
 
     @Transactional
@@ -194,9 +219,18 @@ public class TaskService {
             Integer idTarea,
             CreateTaskRequest request
     ) {
-        Tarea tarea = findTaskEntity(idTarea);
+        Tarea tarea = findTaskEntityForUpdate(idTarea);
         requireTaskOwner(tarea, currentUserId);
         requireEditableTask(tarea);
+        if (request.presupuesto().compareTo(tarea.getPresupuesto()) < 0
+                && postulacionRepository.existsByIdTareaAndEstadoPostulacion(
+                        idTarea,
+                        ESTADO_POSTULACION_PENDIENTE
+                )) {
+            throw new ResourceConflictException(
+                    "No podés bajar el presupuesto mientras haya postulaciones pendientes."
+            );
+        }
         if (!categoriaRepository.existsByIdCategoriaAndEstadoTrue(request.idCategoria())) {
             throw new ResourceNotFoundException("La categoria indicada no existe o esta inactiva.");
         }
@@ -238,7 +272,7 @@ public class TaskService {
 
     @Transactional
     public TaskResponse cancelTask(Integer currentUserId, Integer idTarea) {
-        Tarea tarea = findTaskEntity(idTarea);
+        Tarea tarea = findTaskEntityForUpdate(idTarea);
         requireTaskOwner(tarea, currentUserId);
         requireEditableTask(tarea);
         return cancelTaskAndApplications(tarea);
@@ -265,7 +299,15 @@ public class TaskService {
                 .orElseThrow(() -> new ResourceNotFoundException("La tarea indicada no existe."));
     }
 
-    /** Bloquea la fila mientras una tarea rapida se asigna a un estudiante. */
+    public Map<Integer, Tarea> findTasksById(Collection<Integer> idsTarea) {
+        return tareaRepository.findAllById(idsTarea).stream()
+                .collect(Collectors.toMap(Tarea::getIdTarea, Function.identity()));
+    }
+
+    /**
+     * Bloquea la fila mientras la tarea se asigna, se edita o se cancela: sin el bloqueo,
+     * guardar una edicion podia volver a publicar una tarea que alguien acababa de tomar.
+     */
     public Tarea findTaskEntityForUpdate(Integer idTarea) {
         return tareaRepository.findByIdForUpdate(idTarea)
                 .orElseThrow(() -> new ResourceNotFoundException("La tarea indicada no existe."));

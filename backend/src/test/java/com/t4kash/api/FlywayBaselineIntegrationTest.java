@@ -11,6 +11,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.util.List;
 import java.util.Map;
 
@@ -53,7 +54,7 @@ class FlywayBaselineIntegrationTest {
                 "SELECT version, type, success FROM flyway_schema_history ORDER BY installed_rank"
         );
 
-        assertThat(history).extracting(row -> row.get("version")).containsExactly("1", "2", "3", "4");
+        assertThat(history).extracting(row -> row.get("version")).containsExactly("1", "2", "3", "4", "5");
         assertThat(history.get(0).get("type")).isEqualTo("BASELINE");
         assertThat(history.subList(1, history.size()))
                 .allMatch(row -> "SQL".equals(row.get("type")));
@@ -87,5 +88,29 @@ class FlywayBaselineIntegrationTest {
                 "SELECT precio_propuesto FROM postulaciones WHERE id_postulacion = 841",
                 BigDecimal.class
         )).isNull();
+    }
+
+    @Test
+    void movesServerDatesFromUtcToNicaraguaTimeAndKeepsTheDeadlinesPeopleChose() {
+        assertThat(dates("SELECT fecha_inicio, fecha_expiracion FROM sesiones_usuario"))
+                .containsExactly("2026-12-01T12:00", "2026-12-31T12:00");
+        assertThat(dates("""
+                SELECT fecha_publicacion, fecha_limite_postulacion, fecha_limite FROM tareas WHERE id_tarea = 811
+                """)).containsExactly("2026-12-01T12:00", "2026-12-10T20:00", "2026-12-12T20:00");
+        assertThat(dates("""
+                SELECT fecha_inicio, fecha_entrega_esperada FROM trabajos_asignados WHERE id_trabajo = 821
+                """)).containsExactly("2026-12-01T20:00", "2026-12-12T20:00");
+        assertThat(dates("""
+                SELECT fecha_publicacion, fecha_limite_postulacion, fecha_limite FROM tareas WHERE id_tarea = 814
+                """)).containsExactly("2026-12-01T12:00", "2026-12-02T12:00", "2026-12-02T15:00");
+        assertThat(dates("""
+                SELECT fecha_inicio, fecha_entrega_esperada FROM trabajos_asignados WHERE id_trabajo = 824
+                """)).containsExactly("2026-12-01T13:00", "2026-12-01T16:00");
+    }
+
+    private List<String> dates(String query) {
+        return jdbcTemplate.queryForMap(query).values().stream()
+                .map(value -> ((Timestamp) value).toLocalDateTime().toString())
+                .toList();
     }
 }

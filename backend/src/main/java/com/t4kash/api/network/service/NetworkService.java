@@ -1,5 +1,6 @@
 package com.t4kash.api.network.service;
 
+import com.t4kash.api.communication.entity.TipoNotificacion;
 import com.t4kash.api.communication.service.NotificationService;
 import com.t4kash.api.config.PaginationSupport;
 import com.t4kash.api.exception.ForbiddenOperationException;
@@ -179,8 +180,10 @@ public class NetworkService {
             PublicIdentityResponse actor = profileService.getIdentity(currentUserId);
             notificationService.create(
                     source.getIdUsuario(),
-                    "Compartieron tu publicacion",
-                    actor.nombreCompleto() + " compartio una de tus publicaciones."
+                    "Compartieron tu publicación",
+                    actor.nombreCompleto() + " compartió una de tus publicaciones.",
+                    TipoNotificacion.RED,
+                    source.getIdPublicacion()
             );
         }
         return toPostResponse(saved, currentUserId);
@@ -255,8 +258,10 @@ public class NetworkService {
             PublicIdentityResponse actor = profileService.getIdentity(currentUserId);
             notificationService.create(
                     publication.getIdUsuario(),
-                    "Nueva reaccion",
-                    actor.nombreCompleto() + " reacciono a tu publicacion."
+                    "Nueva reacción",
+                    actor.nombreCompleto() + " reaccionó a tu publicación.",
+                    TipoNotificacion.RED,
+                    publicationId
             );
         }
         return toPostResponse(publication, currentUserId);
@@ -692,7 +697,9 @@ public class NetworkService {
         recipients.forEach(recipient -> notificationService.create(
                 recipient,
                 parent == null ? "Nuevo comentario" : "Nueva respuesta",
-                actor.nombreCompleto() + " participo en una publicacion."
+                actor.nombreCompleto() + " participó en una publicación.",
+                TipoNotificacion.RED,
+                publication.getIdPublicacion()
         ));
     }
 

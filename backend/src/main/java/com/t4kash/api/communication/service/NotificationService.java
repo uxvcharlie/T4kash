@@ -3,6 +3,7 @@ package com.t4kash.api.communication.service;
 import com.t4kash.api.communication.dto.NotificationResponse;
 import com.t4kash.api.config.PaginationSupport;
 import com.t4kash.api.communication.entity.Notificacion;
+import com.t4kash.api.communication.entity.TipoNotificacion;
 import com.t4kash.api.communication.repository.NotificacionRepository;
 import com.t4kash.api.exception.ForbiddenOperationException;
 import com.t4kash.api.exception.ResourceNotFoundException;
@@ -31,13 +32,21 @@ public class NotificationService {
     }
 
     @Transactional
-    public void create(Integer userId, String title, String message) {
+    public void create(
+            Integer userId,
+            String title,
+            String message,
+            TipoNotificacion type,
+            Integer referenceId
+    ) {
         Notificacion notification = new Notificacion();
         notification.setIdUsuario(userId);
         notification.setTitulo(limit(title, 150));
         notification.setMensaje(limit(message, 500));
         notification.setLeida(false);
         notification.setFechaCreacion(LocalDateTime.now());
+        notification.setTipo(type.name());
+        notification.setIdReferencia(referenceId);
         notificationRepository.save(notification);
 
         Usuario usuarioDestino = usuarioRepository.findById(userId).orElse(null);

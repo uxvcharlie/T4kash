@@ -16,4 +16,5 @@ USER t4kash
 EXPOSE 8080
 # Con memoria agotada el proceso termina y Render lo reinicia, en lugar de
 # quedar vivo pero sin responder. El healthcheck lo hace Render (/api/health).
-ENTRYPOINT ["java", "-XX:+ExitOnOutOfMemoryError", "-jar", "app.jar"]
+# La zona va en la JVM: las fechas sin zona del API son hora de Nicaragua.
+ENTRYPOINT ["java", "-Duser.timezone=America/Managua", "-XX:+ExitOnOutOfMemoryError", "-jar", "app.jar"]

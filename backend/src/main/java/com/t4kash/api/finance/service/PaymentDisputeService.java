@@ -1,5 +1,6 @@
 package com.t4kash.api.finance.service;
 
+import com.t4kash.api.communication.entity.TipoNotificacion;
 import com.t4kash.api.communication.service.NotificationService;
 import com.t4kash.api.config.PaginationSupport;
 import com.t4kash.api.exception.ForbiddenOperationException;
@@ -106,7 +107,7 @@ public class PaymentDisputeService {
                 "DISPUTE:OPEN:" + saved.getIdDisputa()
         );
         notifyCounterpart(payment, currentUserId, "Pago en disputa",
-                "El pago del trabajo #" + payment.getIdTrabajo() + " fue congelado para revision.");
+                "El pago del trabajo #" + payment.getIdTrabajo() + " fue congelado para revisión.");
         return PaymentDisputeResponse.fromEntity(saved);
     }
 
@@ -191,11 +192,13 @@ public class PaymentDisputeService {
         );
         notificationService.create(
                 payment.getIdCliente(), "Disputa resuelta",
-                "La disputa del trabajo #" + payment.getIdTrabajo() + " ya tiene una resolucion."
+                "La disputa del trabajo #" + payment.getIdTrabajo() + " ya tiene una resolución.",
+                TipoNotificacion.PAGO, payment.getIdTrabajo()
         );
         notificationService.create(
                 payment.getIdEstudiante(), "Disputa resuelta",
-                "La disputa del trabajo #" + payment.getIdTrabajo() + " ya tiene una resolucion."
+                "La disputa del trabajo #" + payment.getIdTrabajo() + " ya tiene una resolución.",
+                TipoNotificacion.PAGO, payment.getIdTrabajo()
         );
         return PaymentDisputeResponse.fromEntity(saved);
     }
@@ -229,6 +232,8 @@ public class PaymentDisputeService {
         Integer counterpart = payment.getIdCliente().equals(userId)
                 ? payment.getIdEstudiante()
                 : payment.getIdCliente();
-        notificationService.create(counterpart, title, message);
+        notificationService.create(
+                counterpart, title, message, TipoNotificacion.PAGO, payment.getIdTrabajo()
+        );
     }
 }

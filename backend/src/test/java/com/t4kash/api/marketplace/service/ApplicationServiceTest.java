@@ -11,6 +11,7 @@ import com.t4kash.api.marketplace.entity.Postulacion;
 import com.t4kash.api.marketplace.entity.Tarea;
 import com.t4kash.api.marketplace.entity.TrabajoAsignado;
 import com.t4kash.api.marketplace.entity.UsuarioEstudiante;
+import com.t4kash.api.marketplace.repository.ApplicationKeysProjection;
 import com.t4kash.api.marketplace.repository.CategoriaTareaRepository;
 import com.t4kash.api.marketplace.repository.PostulacionRepository;
 import com.t4kash.api.marketplace.repository.TareaRepository;
@@ -28,10 +29,12 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.doThrow;
@@ -117,12 +120,12 @@ class ApplicationServiceTest {
         Postulacion accepted = application(100, 10, 1);
         Postulacion remaining = application(101, 10, 2);
 
-        when(postulacionRepository.findById(100)).thenReturn(Optional.of(accepted));
+        mockApplicationToAccept(accepted);
         when(trabajoRepository.findByIdTarea(10)).thenReturn(Optional.empty());
-        when(tareaRepository.findById(10)).thenReturn(Optional.of(task));
+        when(tareaRepository.findByIdForUpdate(10)).thenReturn(Optional.of(task));
         when(estudianteRepository.findByIdForUpdate(1))
                 .thenReturn(Optional.of(new UsuarioEstudiante()));
-        when(trabajoRepository.countByIdEstudianteAndEstadoTrabajo(1, "EN_PROCESO"))
+        when(trabajoRepository.countByIdEstudianteAndEstadoTrabajoIn(eq(1), any()))
                 .thenReturn(0L);
         when(
                 postulacionRepository
@@ -156,7 +159,7 @@ class ApplicationServiceTest {
         previous.setNumeroIntento(1);
         when(tareaRepository.findById(10)).thenReturn(Optional.of(task));
         when(estudianteRepository.existsById(2)).thenReturn(true);
-        when(trabajoRepository.countByIdEstudianteAndEstadoTrabajo(2, "EN_PROCESO"))
+        when(trabajoRepository.countByIdEstudianteAndEstadoTrabajoIn(eq(2), any()))
                 .thenReturn(0L);
         when(
                 postulacionRepository
@@ -205,7 +208,7 @@ class ApplicationServiceTest {
         previous.setNumeroIntento(3);
         when(tareaRepository.findById(10)).thenReturn(Optional.of(task));
         when(estudianteRepository.existsById(2)).thenReturn(true);
-        when(trabajoRepository.countByIdEstudianteAndEstadoTrabajo(2, "EN_PROCESO"))
+        when(trabajoRepository.countByIdEstudianteAndEstadoTrabajoIn(eq(2), any()))
                 .thenReturn(0L);
         when(
                 postulacionRepository
@@ -230,14 +233,10 @@ class ApplicationServiceTest {
         Tarea task = task(10, "PUBLICADA", LocalDateTime.now().plusDays(1));
         when(tareaRepository.findById(10)).thenReturn(Optional.of(task));
         when(estudianteRepository.existsById(2)).thenReturn(true);
-        when(trabajoRepository.countByIdEstudianteAndEstadoTrabajo(2, "EN_PROCESO"))
-                .thenReturn(1L);
-        when(trabajoRepository.countByIdEstudianteAndEstadoTrabajo(2, "PENDIENTE_PAGO"))
-                .thenReturn(0L);
-        when(trabajoRepository.countByIdEstudianteAndEstadoTrabajo(
+        when(trabajoRepository.countByIdEstudianteAndEstadoTrabajoIn(
                 2,
-                "PAGO_EFECTIVO_PENDIENTE"
-        )).thenReturn(1L);
+                Set.of("EN_PROCESO", "PENDIENTE_PAGO", "PAGO_EFECTIVO_PENDIENTE")
+        )).thenReturn(2L);
 
         ResourceConflictException error = assertThrows(
                 ResourceConflictException.class,
@@ -264,12 +263,12 @@ class ApplicationServiceTest {
         accepted.setNumeroIntento(1);
         Postulacion otherPending = application(110, 20, 2);
         otherPending.setNumeroIntento(1);
-        when(postulacionRepository.findById(100)).thenReturn(Optional.of(accepted));
-        when(tareaRepository.findById(10)).thenReturn(Optional.of(task));
+        mockApplicationToAccept(accepted);
+        when(tareaRepository.findByIdForUpdate(10)).thenReturn(Optional.of(task));
         when(trabajoRepository.findByIdTarea(10)).thenReturn(Optional.empty());
         when(estudianteRepository.findByIdForUpdate(2))
                 .thenReturn(Optional.of(new UsuarioEstudiante()));
-        when(trabajoRepository.countByIdEstudianteAndEstadoTrabajo(2, "EN_PROCESO"))
+        when(trabajoRepository.countByIdEstudianteAndEstadoTrabajoIn(eq(2), any()))
                 .thenReturn(1L);
         when(
                 postulacionRepository.findByIdEstudianteAndEstadoPostulacion(
@@ -292,8 +291,8 @@ class ApplicationServiceTest {
     @Test
     void acceptingApplicationRejectsUsersWhoDoNotOwnTheTask() {
         Postulacion application = application(100, 10, 2);
-        when(postulacionRepository.findById(100)).thenReturn(Optional.of(application));
-        when(tareaRepository.findById(10)).thenReturn(Optional.of(task(
+        mockApplicationToAccept(application);
+        when(tareaRepository.findByIdForUpdate(10)).thenReturn(Optional.of(task(
                 10,
                 "PUBLICADA",
                 LocalDateTime.now().plusDays(1)
@@ -313,8 +312,8 @@ class ApplicationServiceTest {
     @Test
     void acceptingApplicationRequiresVerifiedClient() {
         Postulacion application = application(100, 10, 2);
-        when(postulacionRepository.findById(100)).thenReturn(Optional.of(application));
-        when(tareaRepository.findById(10)).thenReturn(Optional.of(task(
+        mockApplicationToAccept(application);
+        when(tareaRepository.findByIdForUpdate(10)).thenReturn(Optional.of(task(
                 10,
                 "PUBLICADA",
                 LocalDateTime.now().plusDays(1)
@@ -388,6 +387,23 @@ class ApplicationServiceTest {
                 "Las tareas rapidas se toman directamente desde el radar.",
                 error.getMessage()
         );
+    }
+
+    private void mockApplicationToAccept(Postulacion application) {
+        ApplicationKeysProjection keys = new ApplicationKeysProjection() {
+            @Override
+            public Integer getIdTarea() {
+                return application.getIdTarea();
+            }
+
+            @Override
+            public Integer getIdEstudiante() {
+                return application.getIdEstudiante();
+            }
+        };
+        Integer id = application.getIdPostulacion();
+        when(postulacionRepository.findKeysByIdPostulacion(id)).thenReturn(Optional.of(keys));
+        lenient().when(postulacionRepository.findByIdForUpdate(id)).thenReturn(Optional.of(application));
     }
 
     private Tarea task(

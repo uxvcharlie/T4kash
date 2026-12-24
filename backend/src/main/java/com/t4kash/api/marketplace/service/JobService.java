@@ -1,5 +1,6 @@
 package com.t4kash.api.marketplace.service;
 
+import com.t4kash.api.config.PaginationSupport;
 import com.t4kash.api.exception.ForbiddenOperationException;
 import com.t4kash.api.exception.ResourceNotFoundException;
 import com.t4kash.api.finance.dto.PaymentResponse;
@@ -14,6 +15,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * Centraliza las consultas de TrabajoAsignado que utilizan DeliveryService y
@@ -42,14 +46,25 @@ public class JobService {
     }
 
     @Transactional(readOnly = true)
-    public List<JobResponse> listJobs(Integer currentUserId) {
-        return trabajoRepository.findVisibleToUser(currentUserId)
+    public List<JobResponse> listJobs(Integer currentUserId, int page, int size) {
+        List<TrabajoAsignado> jobs = trabajoRepository.findVisibleToUser(
+                currentUserId,
+                PaginationSupport.page(page, size)
+        );
+        if (jobs.isEmpty()) {
+            return List.of();
+        }
+        Map<Integer, Tarea> tasks = taskService.findTasksById(
+                jobs.stream().map(TrabajoAsignado::getIdTarea).toList()
+        );
+        Map<Integer, Pago> payments = paymentRepository
+                .findByIdTrabajoIn(jobs.stream().map(TrabajoAsignado::getIdTrabajo).toList())
                 .stream()
+                .collect(Collectors.toMap(Pago::getIdTrabajo, Function.identity()));
+        return jobs.stream()
                 .map(job -> {
-                    JobResponse response = JobResponse.fromEntity(job);
-                    Pago payment = paymentRepository == null
-                            ? null
-                            : paymentRepository.findByIdTrabajo(job.getIdTrabajo()).orElse(null);
+                    JobResponse response = JobResponse.fromEntity(job, tasks.get(job.getIdTarea()));
+                    Pago payment = payments.get(job.getIdTrabajo());
                     return payment == null
                             ? response
                             : response.withPayment(PaymentResponse.fromEntity(payment, currentUserId));

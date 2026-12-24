@@ -19,6 +19,16 @@ public interface TareaRepository extends JpaRepository<Tarea, Integer> {
     List<Tarea> findAllByOrderByFechaPublicacionDesc();
     Page<Tarea> findAllByOrderByFechaPublicacionDesc(Pageable pageable);
 
+    List<Tarea> findByEstadoTareaOrderByFechaPublicacionDescIdTareaDesc(
+            String estadoTarea,
+            Pageable pageable
+    );
+
+    List<Tarea> findByIdClienteOrderByFechaPublicacionDescIdTareaDesc(
+            Integer idCliente,
+            Pageable pageable
+    );
+
     @Modifying
     @Query("""
             UPDATE Tarea tarea
