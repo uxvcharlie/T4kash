@@ -27,6 +27,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
@@ -320,10 +321,12 @@ class MarketplaceFlowPostgresqlIntegrationTest {
                 .isCloseTo(LocalDateTime.now(), within(1, ChronoUnit.MINUTES));
 
         // La app manda la hora local sin zona: un cierre dentro de una hora sigue siendo futuro.
+        // LocalDateTime.toString() omite los segundos cuando son 00 y el API los manda siempre.
+        DateTimeFormatter withSeconds = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
         String inOneHour = LocalDateTime.now(ZoneId.of("America/Managua")).plusHours(1)
-                .truncatedTo(ChronoUnit.SECONDS).toString();
+                .format(withSeconds);
         String tomorrow = LocalDateTime.now(ZoneId.of("America/Managua")).plusDays(1)
-                .truncatedTo(ChronoUnit.SECONDS).toString();
+                .format(withSeconds);
         send(post("/api/tasks"), client(), """
                 {"titulo":"Con plazo","descripcion":"Vence en una hora","presupuesto":100,
                  "idCategoria":1,"tipoOportunidad":"TAREA","modalidad":"REMOTA",
