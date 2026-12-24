@@ -6,6 +6,7 @@ import SwiftUI
 /// (`WalletResponse`), así que aquí solo se presentan.
 struct WalletView: View {
     @Environment(AppDependencies.self) private var dependencies
+    @Environment(SessionStore.self) private var session
 
     @State private var state: LoadState<Wallet> = .idle
     @State private var section: Section = .movimientos
@@ -152,7 +153,7 @@ struct WalletView: View {
                             }
                             Text(DisplayFormatter.dateTime(movement.fechaRegistro))
                                 .font(Theme.Font.caption)
-                                .foregroundStyle(Theme.Color.textSoft)
+                                .foregroundStyle(Theme.Color.textMuted)
                         }
 
                         Spacer(minLength: 0)
@@ -195,14 +196,23 @@ struct WalletView: View {
                             )
                         }
 
-                        DetailRow(
-                            label: "Monto al estudiante",
-                            value: DisplayFormatter.money(
-                                payment.montoEstudiante,
-                                currencyCode: payment.monedaCobro
-                            ),
-                            icon: "person.badge.key"
-                        )
+                        ForEach(
+                            payment.desglose(
+                                paraCliente: payment.idCliente == session.user?.idUsuario
+                            )
+                        ) { line in
+                            DetailRow(
+                                label: line.label,
+                                value: DisplayFormatter.money(
+                                    line.monto,
+                                    currencyCode: payment.monedaCobro
+                                ),
+                                icon: line.icon,
+                                valueColor: line.esTotal
+                                    ? Theme.Color.primaryDark
+                                    : Theme.Color.text
+                            )
+                        }
 
                         DetailRow(
                             label: "Actualizado",
@@ -286,7 +296,7 @@ struct WalletView: View {
         do {
             state = .loaded(try await dependencies.finance.wallet())
         } catch {
-            state = .failed(ErrorPresenter.message(for: error))
+            if let message = state.fail(with: error) { actionError = message }
         }
     }
 }

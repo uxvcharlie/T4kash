@@ -189,7 +189,7 @@ struct AdminView: View {
                     if let descripcion = report.descripcion, !descripcion.isEmpty {
                         Text(descripcion)
                             .font(Theme.Font.caption)
-                            .foregroundStyle(Theme.Color.textSoft)
+                            .foregroundStyle(Theme.Color.textMuted)
                     }
                     if let correo = report.correoReporta {
                         DetailRow(label: "Reportado por", value: correo, icon: "person")

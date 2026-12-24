@@ -19,7 +19,7 @@ struct ForgotPasswordView: View {
                     InlineErrorBanner(message: error) { viewModel.errorMessage = nil }
                 }
 
-                LabeledField(label: "Correo institucional") {
+                LabeledField(label: "Correo personal o institucional") {
                     TextField("nombre@universidad.edu.ni", text: $correo)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -43,7 +43,7 @@ struct ForgotPasswordView: View {
 
                 Text("Por seguridad, la respuesta es la misma exista o no una cuenta con ese correo.")
                     .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Color.textSoft)
+                    .foregroundStyle(Theme.Color.textMuted)
                     .multilineTextAlignment(.center)
             }
             .padding(Theme.Spacing.md)

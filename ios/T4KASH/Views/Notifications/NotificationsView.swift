@@ -77,7 +77,7 @@ struct NotificationsView: View {
             )
             unreadCount = unread
         } catch {
-            state = .failed(ErrorPresenter.message(for: error))
+            if let message = state.fail(with: error) { actionError = message }
         }
     }
 
@@ -137,7 +137,7 @@ struct NotificationRow: View {
 
                     Text(DisplayFormatter.relative(notification.fechaCreacion))
                         .font(Theme.Font.caption)
-                        .foregroundStyle(Theme.Color.textSoft)
+                        .foregroundStyle(Theme.Color.textMuted)
                 }
 
                 Spacer(minLength: 0)

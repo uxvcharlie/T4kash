@@ -58,6 +58,10 @@ struct MarketplaceView: View {
         case .loaded:
             ScrollView {
                 LazyVStack(spacing: Theme.Spacing.md, pinnedViews: []) {
+                    if let error = viewModel.actionError {
+                        InlineErrorBanner(message: error) { model.actionError = nil }
+                    }
+
                     quickAccessRow
 
                     if !viewModel.categories.isEmpty {
@@ -290,7 +294,7 @@ struct TaskCard: View {
 
                 Text(DisplayFormatter.relative(task.fechaPublicacion))
                     .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Color.textSoft)
+                    .foregroundStyle(Theme.Color.textMuted)
             }
         }
         .cardSurface()

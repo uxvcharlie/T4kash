@@ -39,11 +39,17 @@ final class ProfileViewModel {
         }
 
         if let username = session.user?.nombreUsuario, !username.isEmpty {
-            profile = try? await auth.publicProfile(username: username)
+            profile = (try? await auth.publicProfile(username: username)) ?? profile
         }
-        // Un 404 aquí es normal: significa que aún no se solicitó verificación.
-        studentVerification = try? await auth.studentVerification()
-        identityStatus = try? await identityVerification.status()
+        do {
+            studentVerification = try await auth.studentVerification()
+        } catch APIError.notFound(_) {
+            // Es normal: significa que aún no se solicitó verificación.
+            studentVerification = nil
+        } catch {
+            // Cualquier otra falla conserva lo último que se sabía.
+        }
+        identityStatus = (try? await identityVerification.status()) ?? identityStatus
     }
 
     func updateUsername(_ nuevo: String) async -> Bool {

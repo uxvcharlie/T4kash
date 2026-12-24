@@ -87,7 +87,7 @@ ios/
 │   ├── Components/     Componentes compartidos y estados de carga/vacío/error
 │   ├── Navigation/     TabView y pilas de navegación
 │   ├── Utilities/      Validaciones y detección de dominio institucional
-│   └── Resources/      Info.plist y Assets.xcassets
+│   └── Resources/      Info.plist, PrivacyInfo.xcprivacy y Assets.xcassets
 └── T4KASHTests/        Pruebas unitarias
 ```
 
@@ -109,15 +109,15 @@ ios/
 
 ## Qué hay que verificar en Xcode
 
-Esta migración se desarrolló en Linux, **sin acceso a macOS ni a Xcode**, así que
-el proyecto no ha sido compilado ni ejecutado. Antes de darlo por bueno hay que
-recorrer esta lista en un Mac:
+La app se desarrolla en Linux, sin acceso a un Mac. La compilación y las pruebas
+unitarias corren en GitHub Actions con un simulador de iPhone
+([`ios.yml`](../.github/workflows/ios.yml)): cada cambio en `ios/` se da por
+bueno solo cuando ese workflow pasa. Lo que el workflow **no** cubre, y hay que
+recorrer a mano en un Mac o en un iPhone, es esto:
 
 **Compilación**
-- [ ] `xcodebuild ... build` termina sin errores para simulador.
 - [ ] Corregir avisos de concurrencia si se activa el modo de lenguaje Swift 6
       (el proyecto está fijado a Swift 5, donde son avisos y no errores).
-- [ ] `xcodebuild ... test` pasa las pruebas unitarias.
 
 **Recursos y permisos**
 - [ ] `Assets.xcassets` carga sin avisos y `AppIcon` (1024×1024, sin canal alfa)
@@ -132,12 +132,24 @@ recorrer esta lista en un Mac:
 - [ ] Comprobar que el Bundle Identifier no choca con el de otra app del equipo.
 - [ ] La app no declara *entitlements* especiales: no usa push, iCloud, App
       Groups ni Sign in with Apple. No hace falta archivo `.entitlements`.
+- [ ] Las respuestas de privacidad en App Store Connect coinciden con
+      `Resources/PrivacyInfo.xcprivacy`. Si la app empieza a recoger otro dato o
+      a usar otra API de motivo obligatorio, hay que actualizar ese archivo.
+- [ ] `ITSAppUsesNonExemptEncryption` está en `false` porque solo se usa el
+      cifrado del sistema (HTTPS y Keychain).
 
 **Funcional, contra el backend real**
-- [ ] Registro con correo institucional, detección de universidad y activación.
+- [ ] Registro con correo personal e institucional, detección de universidad y
+      activación. Cerrar la app antes de activar y retomar con "Ya tengo un
+      código de verificación".
 - [ ] Login en dos pasos y persistencia de la sesión al reabrir la app.
 - [ ] Publicar, editar y cancelar una oportunidad; selector de ubicación.
-- [ ] Postular, aceptar con Pagadito y con efectivo, entregar y aprobar.
+- [ ] Postular, aceptar con Pagadito y con efectivo, entregar y aprobar. En
+      efectivo solo confirma el estudiante, después de la aprobación.
+- [ ] Calificar desde las dos cuentas al finalizar y ver la reputación en el
+      perfil público.
+- [ ] En el detalle de una tarea presencial ajena se ve la "Zona aproximada", y
+      la ubicación exacta aparece al quedar asignado.
 - [ ] Checkout de Pagadito Sandbox y refresco del estado al volver.
 - [ ] Verificación de identidad con Didit de principio a fin.
 - [ ] Subida y descarga de adjuntos, incluido el límite de 10 MB.
@@ -162,6 +174,11 @@ recorrer esta lista en un Mac:
    URLs y esas pantallas mostrarán el error que devuelva la API.
 5. **Arranque en frío de Render.** El plan gratuito puede tardar; los tiempos de
    espera están en 45 s y las pantallas muestran estado de carga explícito.
-6. **Calificaciones y reputación** existen en el backend
-   (`GET`/`POST /api/jobs/{id}/ratings`) y Android ya las usa, pero la app iOS
-   todavía no las implementa. Los puntos no existen en el backend.
+6. **Comisión estimada antes de aceptar.** La API no expone los porcentajes de
+   comisión, así que la cotización previa usa los valores por defecto del
+   backend (`Domain.Comision`: 10 % al cliente y 5 % al estudiante) y no incluye
+   cargos de la pasarela. Si cambian `app.payments.client-fee-percent` o
+   `app.payments.student-fee-percent`, hay que actualizar esa constante. Los
+   montos del trabajo y de la billetera sí llegan calculados por el backend.
+7. **El mapa general usa marcadores** también para tareas ajenas, aunque sus
+   coordenadas llegan aproximadas. La zona solo se dibuja en el detalle.

@@ -122,6 +122,16 @@ struct PublicProfile: Codable, Equatable {
     let publicaciones: Int
     let trabajosCompletados: Int
     let proximoCambioNombreUsuario: Date?
+    /// `nil` mientras nadie lo haya calificado.
+    let promedioCalificacion: Double?
+    let totalCalificaciones: Int
+    let insignia: String?
+    /// Las cinco más recientes.
+    let ultimasResenas: [JobRating]
+
+    var totalCalificacionesLegible: String {
+        totalCalificaciones == 1 ? "1 calificación" : "\(totalCalificaciones) calificaciones"
+    }
 
     /// El backend impone 30 días entre cambios de nombre de usuario.
     var puedeCambiarNombreUsuario: Bool {

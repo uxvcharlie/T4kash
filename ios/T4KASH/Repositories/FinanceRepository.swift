@@ -27,7 +27,7 @@ struct FinanceRepository {
     }
 
     /// `POST /jobs/{id}/payment/cash/confirm-receipt`
-    /// Solo aplica a pagos en efectivo; ambas partes deben confirmar.
+    /// Solo lo puede llamar el estudiante asignado, y solo en pagos en efectivo.
     func confirmCashReceipt(jobId: Int) async throws -> Payment {
         try await client.send(
             .empty("jobs/\(jobId)/payment/cash/confirm-receipt", method: .post)

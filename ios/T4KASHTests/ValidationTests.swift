@@ -34,6 +34,15 @@ final class ValidationTests: XCTestCase {
         XCTAssertFalse(Validation.isValidCode(""))
     }
 
+    /// `CreateRatingRequest`: `@Min(1) @Max(5)` y comentario `@Size(max = 500)`
+    func testRatingBounds() {
+        XCTAssertFalse(Validation.isValidRating(puntuacion: 0, comentario: ""))
+        XCTAssertTrue(Validation.isValidRating(puntuacion: 1, comentario: ""))
+        XCTAssertTrue(Validation.isValidRating(puntuacion: 5, comentario: String(repeating: "a", count: 500)))
+        XCTAssertFalse(Validation.isValidRating(puntuacion: 5, comentario: String(repeating: "a", count: 501)))
+        XCTAssertFalse(Validation.isValidRating(puntuacion: 6, comentario: ""))
+    }
+
     /// `UpdateUsernameRequest`: `^@?[A-Za-z0-9][A-Za-z0-9._]{2,29}$`
     func testUsernameRules() {
         XCTAssertTrue(Validation.isValidUsername("ana.lopez"))

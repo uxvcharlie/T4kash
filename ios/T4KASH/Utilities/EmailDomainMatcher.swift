@@ -70,6 +70,14 @@ enum Validation {
         return clean.allSatisfy { $0.isLetter || $0.isNumber || $0 == "." || $0 == "_" }
     }
 
+    /// `CreateRatingRequest`: de 1 a 5 y comentario de hasta 500 caracteres.
+    /// Java cuenta unidades UTF-16, así que un emoji ocupa más de una.
+    static func isValidRating(puntuacion: Int, comentario: String) -> Bool {
+        (1...5).contains(puntuacion) && comentario.utf16.count <= maximumRatingComment
+    }
+
+    static let maximumRatingComment = 500
+
     /// Convierte texto de un campo de moneda en `Decimal`, aceptando coma o punto.
     static func decimal(from text: String) -> Decimal? {
         let normalized = text

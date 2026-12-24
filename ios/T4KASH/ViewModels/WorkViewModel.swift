@@ -23,6 +23,8 @@ final class WorkViewModel {
     }
 
     var section: Section = .jobs
+    /// Falla al refrescar cuando ya había contenido en pantalla.
+    var actionError: String?
 
     private(set) var jobs: LoadState<[Job]> = .idle
     private(set) var applications: LoadState<[Application]> = .idle
@@ -53,7 +55,7 @@ final class WorkViewModel {
             jobs = .loaded(loaded.sorted { ($0.fechaInicio ?? .distantPast) > ($1.fechaInicio ?? .distantPast) })
             await cacheTasks(ids: loaded.map(\.idTarea))
         } catch {
-            jobs = .failed(ErrorPresenter.message(for: error))
+            if let message = jobs.fail(with: error) { actionError = message }
         }
     }
 
@@ -66,7 +68,7 @@ final class WorkViewModel {
             )
             await cacheTasks(ids: loaded.map(\.idTarea))
         } catch {
-            applications = .failed(ErrorPresenter.message(for: error))
+            if let message = applications.fail(with: error) { actionError = message }
         }
     }
 
@@ -88,7 +90,7 @@ final class WorkViewModel {
             for task in allTasks { tasksById[task.idTarea] = task }
             publications = .loaded(mine)
         } catch {
-            publications = .failed(ErrorPresenter.message(for: error))
+            if let message = publications.fail(with: error) { actionError = message }
         }
     }
 

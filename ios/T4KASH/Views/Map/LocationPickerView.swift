@@ -215,7 +215,7 @@ struct LocationPickerView: View {
                 centerCoordinate.longitude
             ))
             .font(Theme.Font.caption.monospacedDigit())
-            .foregroundStyle(Theme.Color.textSoft)
+            .foregroundStyle(Theme.Color.textMuted)
 
             Button("Usar esta ubicación") {
                 onConfirm(PickedLocation(coordinate: centerCoordinate, address: address))

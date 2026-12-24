@@ -13,8 +13,12 @@ struct QuickTasksView: View {
     @State private var radiusKm: Double = 1.0
     @State private var coordinate: CLLocationCoordinate2D?
     @State private var permissionIssue: String?
-    @State private var claimError: String?
+    @State private var actionError: String?
     @State private var claimedJob: Job?
+    @State private var taskToClaim: QuickTask?
+    @State private var claimingTaskId: Int?
+    /// Radio de la última consulta: evita repetirla y descarta respuestas viejas.
+    @State private var requestedRadiusKm: Double?
 
     var body: some View {
         Group {
@@ -34,6 +38,23 @@ struct QuickTasksView: View {
         .navigationTitle("Tareas rápidas")
         .navigationBarTitleDisplayMode(.inline)
         .task { await locateAndLoad() }
+        .task(id: radiusKm) {
+            // Cada cambio cancela la espera anterior: solo se consulta cuando el
+            // control se queda quieto.
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled, radiusKm != requestedRadiusKm else { return }
+            await load()
+        }
+        .alert(
+            "¿Reclamar esta tarea?",
+            isPresented: Binding(get: { taskToClaim != nil }, set: { if !$0 { taskToClaim = nil } }),
+            presenting: taskToClaim
+        ) { quickTask in
+            Button("Cancelar", role: .cancel) {}
+            Button("Reclamar") { Task { await claim(quickTask) } }
+        } message: { quickTask in
+            Text(Domain.QuickTask.claimMessage(presupuesto: quickTask.tarea.presupuesto))
+        }
         .alert(
             "Tarea reclamada",
             isPresented: Binding(get: { claimedJob != nil }, set: { if !$0 { claimedJob = nil } })
@@ -50,6 +71,12 @@ struct QuickTasksView: View {
     private var content: some View {
         VStack(spacing: 0) {
             radiusControl
+
+            if let actionError {
+                InlineErrorBanner(message: actionError) { self.actionError = nil }
+                    .padding(.horizontal, Theme.Spacing.md)
+                    .padding(.top, Theme.Spacing.sm)
+            }
 
             switch state {
             case .idle, .loading:
@@ -71,14 +98,12 @@ struct QuickTasksView: View {
                 } else {
                     ScrollView {
                         LazyVStack(spacing: Theme.Spacing.md) {
-                            if let claimError {
-                                InlineErrorBanner(message: claimError) { self.claimError = nil }
-                            }
-
                             ForEach(items) { quickTask in
-                                QuickTaskCard(quickTask: quickTask) {
-                                    await claim(quickTask)
-                                }
+                                QuickTaskCard(
+                                    quickTask: quickTask,
+                                    isClaiming: claimingTaskId == quickTask.tarea.idTarea,
+                                    onClaim: { taskToClaim = quickTask }
+                                )
                             }
                         }
                         .padding(Theme.Spacing.md)
@@ -107,14 +132,6 @@ struct QuickTasksView: View {
                 step: 0.25
             )
             .tint(Theme.Color.primary)
-            .onChange(of: radiusKm) { _, _ in
-                Task {
-                    // Espera a que el usuario suelte el control antes de consultar.
-                    try? await Task.sleep(for: .milliseconds(400))
-                    guard !Task.isCancelled else { return }
-                    await load()
-                }
-            }
         }
         .padding(Theme.Spacing.md)
         .background(Theme.Color.surface)
@@ -143,26 +160,35 @@ struct QuickTasksView: View {
     private func load() async {
         guard let coordinate else { return }
         if state.value == nil { state = .loading }
+        let radius = radiusKm
+        requestedRadiusKm = radius
         do {
             let items = try await dependencies.marketplace.nearbyQuickTasks(
                 latitude: coordinate.latitude,
                 longitude: coordinate.longitude,
-                radiusKm: radiusKm
+                radiusKm: radius
             )
+            guard requestedRadiusKm == radius else { return }
+            actionError = nil
             state = .loaded(items.sorted { $0.distanciaKm < $1.distanciaKm })
         } catch {
-            state = .failed(ErrorPresenter.message(for: error))
+            // Mover el control o salir de la pantalla cancela la consulta en curso.
+            guard !Task.isCancelled, requestedRadiusKm == radius else { return }
+            if let message = state.fail(with: error) { actionError = message }
         }
     }
 
     private func claim(_ quickTask: QuickTask) async {
+        guard claimingTaskId == nil else { return }
+        claimingTaskId = quickTask.tarea.idTarea
+        defer { claimingTaskId = nil }
         do {
             claimedJob = try await dependencies.marketplace.claimQuickTask(
                 id: quickTask.tarea.idTarea
             )
             await load()
         } catch {
-            claimError = ErrorPresenter.message(for: error)
+            actionError = ErrorPresenter.message(for: error)
         }
     }
 
@@ -175,7 +201,8 @@ struct QuickTasksView: View {
 /// Tarjeta de una tarea rápida con distancia, cuenta atrás y reclamo.
 struct QuickTaskCard: View {
     let quickTask: QuickTask
-    let onClaim: () async -> Void
+    let isClaiming: Bool
+    let onClaim: () -> Void
 
     private var task: TaskItem { quickTask.tarea }
 
@@ -233,8 +260,8 @@ struct QuickTaskCard: View {
 
                 Spacer(minLength: 0)
 
-                AsyncButton(action: onClaim) {
-                    Label("Reclamar", systemImage: "bolt.fill")
+                Button(action: onClaim) {
+                    Label(isClaiming ? "Reclamando…" : "Reclamar", systemImage: "bolt.fill")
                         .font(Theme.Font.footnote.weight(.semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, Theme.Spacing.md)
@@ -245,7 +272,8 @@ struct QuickTaskCard: View {
                             )
                         )
                 }
-                .disabled(quickTask.expirada)
+                .buttonStyle(.plain)
+                .disabled(quickTask.expirada || isClaiming)
             }
         }
         .cardSurface()

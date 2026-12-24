@@ -140,7 +140,7 @@ struct PostCommentsView: View {
                         .foregroundStyle(Theme.Color.text)
                     Text(DisplayFormatter.relative(post.fechaPublicacion))
                         .font(Theme.Font.caption)
-                        .foregroundStyle(Theme.Color.textSoft)
+                        .foregroundStyle(Theme.Color.textMuted)
                 }
                 Spacer(minLength: 0)
             }
@@ -232,11 +232,11 @@ struct CommentRow: View {
                         .foregroundStyle(Theme.Color.text)
                     Text(DisplayFormatter.relative(comment.fechaComentario))
                         .font(Theme.Font.caption)
-                        .foregroundStyle(Theme.Color.textSoft)
+                        .foregroundStyle(Theme.Color.textMuted)
                     if comment.fechaEdicion != nil {
                         Text("· editado")
                             .font(Theme.Font.caption)
-                            .foregroundStyle(Theme.Color.textSoft)
+                            .foregroundStyle(Theme.Color.textMuted)
                     }
                     Spacer(minLength: 0)
                 }
@@ -305,7 +305,7 @@ struct EditCommentSheet: View {
 
                 Text("\(texto.count)/2000")
                     .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Color.textSoft)
+                    .foregroundStyle(Theme.Color.textMuted)
 
                 Spacer()
 

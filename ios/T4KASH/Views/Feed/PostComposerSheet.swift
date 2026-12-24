@@ -45,7 +45,7 @@ struct PostComposerSheet: View {
                     Text("\(contenido.count)/5000")
                         .foregroundStyle(contenido.count > 5_000
                                          ? Theme.Color.danger
-                                         : Theme.Color.textSoft)
+                                         : Theme.Color.textMuted)
                 }
 
                 Section("Tipo de publicación") {

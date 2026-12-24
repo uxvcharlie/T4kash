@@ -67,7 +67,7 @@ struct StudentVerificationView: View {
                     Text("Formatos aceptados: PDF, PNG, JPG o WEBP, hasta "
                          + DisplayFormatter.fileSize(Int64(AppConfig.maxAttachmentBytes)) + ".")
                         .font(Theme.Font.caption)
-                        .foregroundStyle(Theme.Color.textSoft)
+                        .foregroundStyle(Theme.Color.textMuted)
                 }
                 .cardSurface()
 

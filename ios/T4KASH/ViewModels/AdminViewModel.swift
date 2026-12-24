@@ -46,7 +46,7 @@ final class AdminViewModel {
             verifications = try await verificationsRequest
             state = .loaded(true)
         } catch {
-            state = .failed(ErrorPresenter.message(for: error))
+            if let message = state.fail(with: error) { actionError = message }
         }
     }
 

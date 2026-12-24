@@ -174,7 +174,7 @@ struct MessageBubble: View {
                     Text(DisplayFormatter.time(message.fechaEnvio))
                         .font(.system(size: 10))
                         .foregroundStyle(
-                            message.propio ? Color.white.opacity(0.75) : Theme.Color.textSoft
+                            message.propio ? Color.white.opacity(0.75) : Theme.Color.textMuted
                         )
 
                     if message.propio {

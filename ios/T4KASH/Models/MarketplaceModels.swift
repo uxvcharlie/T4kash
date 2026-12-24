@@ -90,7 +90,22 @@ struct Job: Codable, Identifiable, Equatable {
 
     var id: Int { idTrabajo }
     var estadoLegible: String { Domain.EstadoTrabajo.label(estadoTrabajo) }
+    var enProceso: Bool { estadoTrabajo == Domain.EstadoTrabajo.enProceso }
     var finalizado: Bool { estadoTrabajo == Domain.EstadoTrabajo.finalizado }
+}
+
+/// `marketplace/dto/RatingResponse`
+struct JobRating: Codable, Identifiable, Equatable {
+    let idCalificacion: Int
+    let idTrabajo: Int
+    let idCalificador: Int
+    let idCalificado: Int
+    let puntuacion: Int
+    let comentario: String?
+    let fechaCalificacion: Date?
+    let calificador: PublicIdentity?
+
+    var id: Int { idCalificacion }
 }
 
 /// `marketplace/dto/DeliveryCommentResponse`
@@ -205,4 +220,9 @@ struct RequestDeliveryChangesRequest: Encodable {
 
 struct CreateDeliveryCommentRequest: Encodable {
     let comentario: String
+}
+
+struct CreateRatingRequest: Encodable {
+    let puntuacion: Int
+    let comentario: String?
 }

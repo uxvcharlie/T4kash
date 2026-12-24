@@ -96,6 +96,7 @@ struct PrimaryButtonStyle: ButtonStyle {
             }
             configuration.label
         }
+        .tint(.white)
         .font(Theme.Font.headline)
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity)
@@ -116,6 +117,7 @@ struct SecondaryButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .tint(Theme.Color.primary)
             .font(Theme.Font.headline)
             .foregroundStyle(isEnabled ? Theme.Color.primary : Theme.Color.textSoft)
             .frame(maxWidth: .infinity)
@@ -137,6 +139,7 @@ struct SecondaryButtonStyle: ButtonStyle {
 struct DestructiveButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .tint(Theme.Color.danger)
             .font(Theme.Font.headline)
             .foregroundStyle(Theme.Color.danger)
             .frame(maxWidth: .infinity)

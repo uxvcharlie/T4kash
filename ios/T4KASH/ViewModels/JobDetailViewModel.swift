@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Detalle de un trabajo asignado: pago, entregas y adjuntos.
+/// Detalle de un trabajo asignado: pago, entregas, adjuntos y calificaciones.
 ///
 /// Concentra el flujo completo que en el backend reparten `MarketplaceController`
 /// y `PaymentController`.
@@ -35,6 +35,8 @@ final class JobDetailViewModel {
     private(set) var deliveries: LoadState<[Delivery]> = .idle
     private(set) var payment: Payment?
     private(set) var attachments: [Attachment] = []
+    /// Solo se consultan cuando el trabajo finalizó.
+    private(set) var ratings: LoadState<[JobRating]> = .idle
 
     var actionError: String?
     var successMessage: String?
@@ -47,13 +49,26 @@ final class JobDetailViewModel {
     /// La última entrega manda: es la que se aprueba o devuelve.
     var latestDelivery: Delivery? { deliveries.value?.last }
 
-    /// El estudiante puede entregar mientras el trabajo siga abierto y no haya
-    /// una entrega esperando revisión.
+    /// El backend solo acepta entregas en `EN_PROCESO` y sin otra esperando revisión.
     var canCreateDelivery: Bool {
-        guard isStudent, !job.finalizado else { return false }
-        guard let latest = latestDelivery else { return true }
-        return latest.requiereCambios
+        guard isStudent, job.enProceso, let deliveries = deliveries.value else { return false }
+        return !deliveries.contains { $0.estadoEntrega == Domain.EstadoEntrega.enviada }
     }
+
+    /// Le explica al estudiante por qué todavía no puede entregar.
+    var deliveryNotice: String? {
+        guard isStudent else { return nil }
+        if job.estadoTrabajo == Domain.EstadoTrabajo.pendientePago {
+            return "El cliente debe completar el pago. Podrás entregar apenas Pagadito lo confirme."
+        }
+        if job.enProceso, deliveries.value != nil, !canCreateDelivery {
+            return "Entrega en revisión. Podrás enviar otra versión si el cliente solicita cambios."
+        }
+        return nil
+    }
+
+    /// El backend rechaza comentarios cuando el trabajo ya finalizó.
+    var canCommentDeliveries: Bool { !job.finalizado }
 
     /// El cliente decide sobre una entrega que está esperando revisión.
     var canReviewDelivery: Bool {
@@ -64,10 +79,39 @@ final class JobDetailViewModel {
     /// El backend calcula `puedePagar`; el cliente solo ve el botón si aplica.
     var canPay: Bool { isClient && (payment?.puedePagar ?? false) }
 
-    /// El efectivo lo confirman ambas partes.
+    /// Solo el estudiante confirma el efectivo, y solo después de que el cliente
+    /// aprobó la entrega. `PaymentService.confirmCashReceipt` rechaza lo demás.
     var canConfirmCash: Bool {
         guard let payment, payment.esEfectivo else { return false }
-        return (isClient || isStudent) && !payment.fondosRetenidos
+        return isStudent
+            && payment.estadoPago == Domain.EstadoPago.pagoExternoPendiente
+            && job.estadoTrabajo == Domain.EstadoTrabajo.pagoEfectivoPendiente
+    }
+
+    /// En qué va el pago en efectivo, según quién mira.
+    var cashNotice: String? {
+        guard let payment, payment.esEfectivo else { return nil }
+        if payment.estadoPago == Domain.EstadoPago.pagoExternoConfirmado {
+            return "El estudiante confirmó que recibió el efectivo."
+        }
+        guard payment.estadoPago == Domain.EstadoPago.pagoExternoPendiente else { return nil }
+        if canConfirmCash {
+            return "Confirmá solo si ya tenés el dinero. T4KASH no retiene los pagos en efectivo."
+        }
+        if job.estadoTrabajo == Domain.EstadoTrabajo.pagoEfectivoPendiente {
+            return "Esperando que el estudiante confirme que recibió el efectivo."
+        }
+        return "El efectivo se paga en persona al entregar el trabajo. T4KASH no retiene este dinero."
+    }
+
+    /// Lo que implica aprobar cambia con el método: en efectivo no hay fondos retenidos.
+    var approveMessage: String {
+        if payment?.esEfectivo == true {
+            return "Al aprobar confirmás que entregaste el efectivo. El trabajo finalizará cuando "
+                + "el estudiante confirme que lo recibió."
+        }
+        return "Al aprobar, el monto retenido pasa al balance disponible del estudiante. "
+            + "Esta acción no se puede deshacer."
     }
 
     /// Una disputa solo tiene sentido con dinero comprometido.
@@ -88,8 +132,8 @@ final class JobDetailViewModel {
             jobId: job.idTrabajo
         )
 
-        payment = (await paymentRequest) ?? job.pago
-        attachments = (await attachmentsRequest) ?? []
+        payment = (await paymentRequest) ?? payment ?? job.pago
+        attachments = (await attachmentsRequest) ?? attachments
 
         do {
             let loaded = try await deliveriesRequest
@@ -97,7 +141,7 @@ final class JobDetailViewModel {
                 loaded.sorted { ($0.fechaEntrega ?? .distantPast) < ($1.fechaEntrega ?? .distantPast) }
             )
         } catch {
-            deliveries = .failed(ErrorPresenter.message(for: error))
+            if let message = deliveries.fail(with: error) { actionError = message }
         }
 
         // Refresca los datos del trabajo por si cambió de estado.
@@ -107,6 +151,50 @@ final class JobDetailViewModel {
         }
         if task == nil {
             task = try? await marketplace.task(id: job.idTarea)
+        }
+        await loadRatings()
+    }
+
+    // MARK: - Calificaciones
+
+    var myRating: JobRating? {
+        ratings.value?.first { $0.idCalificador == currentUserId }
+    }
+
+    /// La que dejó la otra parte.
+    var receivedRating: JobRating? {
+        ratings.value?.first { $0.idCalificado == currentUserId }
+    }
+
+    /// Una por persona, y solo entre quienes participaron en el trabajo.
+    var canRate: Bool {
+        job.finalizado && (isClient || isStudent) && ratings.value != nil && myRating == nil
+    }
+
+    func loadRatings() async {
+        guard job.finalizado else { return }
+        if ratings.value == nil { ratings = .loading }
+        do {
+            ratings = .loaded(try await marketplace.ratings(jobId: job.idTrabajo))
+        } catch {
+            if let message = ratings.fail(with: error) { actionError = message }
+        }
+    }
+
+    /// Devuelve el mensaje de error, para mostrarlo dentro de la hoja abierta.
+    func submitRating(puntuacion: Int, comentario: String) async -> String? {
+        let texto = comentario.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            let rating = try await marketplace.createRating(
+                jobId: job.idTrabajo,
+                puntuacion: puntuacion,
+                comentario: texto.isEmpty ? nil : texto
+            )
+            ratings = .loaded([rating] + (ratings.value ?? []))
+            successMessage = "Calificación enviada correctamente."
+            return nil
+        } catch {
+            return ErrorPresenter.message(for: error)
         }
     }
 
@@ -150,7 +238,7 @@ final class JobDetailViewModel {
     func confirmCashReceipt() async {
         do {
             payment = try await finance.confirmCashReceipt(jobId: job.idTrabajo)
-            successMessage = "Confirmación registrada."
+            successMessage = "Confirmaste que recibiste el efectivo. El trabajo quedó finalizado."
             await load()
         } catch {
             actionError = ErrorPresenter.message(for: error)
@@ -199,7 +287,9 @@ final class JobDetailViewModel {
     func approveDelivery(_ delivery: Delivery) async {
         do {
             _ = try await marketplace.approveDelivery(id: delivery.idEntrega)
-            successMessage = "Entrega aprobada. El monto pasó al balance del estudiante."
+            successMessage = payment?.esEfectivo == true
+                ? "Entrega aprobada. Falta que el estudiante confirme que recibió el efectivo."
+                : "Entrega aprobada. El monto pasó al balance del estudiante."
             await load()
         } catch {
             actionError = ErrorPresenter.message(for: error)

@@ -158,4 +158,26 @@ struct MarketplaceRepository {
             )
         )
     }
+
+    // MARK: - Calificaciones
+
+    /// `GET /jobs/{id}/ratings`
+    func ratings(jobId: Int) async throws -> [JobRating] {
+        try await client.send(.get("jobs/\(jobId)/ratings"))
+    }
+
+    /// `POST /jobs/{id}/ratings` — solo en trabajos finalizados y una vez por persona.
+    func createRating(
+        jobId: Int,
+        puntuacion: Int,
+        comentario: String?
+    ) async throws -> JobRating {
+        try await client.send(
+            try .json(
+                "jobs/\(jobId)/ratings",
+                method: .post,
+                body: CreateRatingRequest(puntuacion: puntuacion, comentario: comentario)
+            )
+        )
+    }
 }

@@ -49,8 +49,11 @@ struct LoginVerificationView: View {
 struct CodeChallengeScreen: View {
     let title: String
     let subtitle: String
+    /// Solo se pide cuando la pantalla no sabe a qué correo se envió el código.
+    var email: Binding<String>? = nil
     @Binding var code: String
-    let secondsLeft: Int
+    /// `nil` cuando no se conoce el vencimiento.
+    let secondsLeft: Int?
     let isBusy: Bool
     let errorMessage: String?
     let infoMessage: String?
@@ -58,6 +61,11 @@ struct CodeChallengeScreen: View {
     let onDismissError: () -> Void
     let onSubmit: () async -> Void
     let onResend: () async -> Void
+
+    private var hasValidEmail: Bool {
+        guard let email else { return true }
+        return Validation.isValidEmail(email.wrappedValue)
+    }
 
     var body: some View {
         ScrollView {
@@ -71,19 +79,35 @@ struct CodeChallengeScreen: View {
                 }
 
                 VStack(spacing: Theme.Spacing.md) {
+                    if let email {
+                        LabeledField(label: "Correo de tu cuenta") {
+                            TextField("nombre@universidad.edu.ni", text: email)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .keyboardType(.emailAddress)
+                                .textContentType(.username)
+                                .disabled(isBusy)
+                        }
+                    }
+
                     VerificationCodeField(code: $code, isDisabled: isBusy)
 
-                    if secondsLeft > 0 {
-                        Label(
-                            "El código vence en \(DisplayFormatter.countdown(seconds: Int64(secondsLeft)))",
-                            systemImage: "clock"
-                        )
-                        .font(Theme.Font.caption)
-                        .foregroundStyle(Theme.Color.textMuted)
-                    } else {
-                        Label("El código expiró. Solicita uno nuevo.", systemImage: "clock.badge.exclamationmark")
+                    if let secondsLeft {
+                        if secondsLeft > 0 {
+                            Label(
+                                "El código vence en \(DisplayFormatter.countdown(seconds: Int64(secondsLeft)))",
+                                systemImage: "clock"
+                            )
+                            .font(Theme.Font.caption)
+                            .foregroundStyle(Theme.Color.textMuted)
+                        } else {
+                            Label(
+                                "El código expiró. Solicita uno nuevo.",
+                                systemImage: "clock.badge.exclamationmark"
+                            )
                             .font(Theme.Font.caption)
                             .foregroundStyle(Theme.Color.warning)
+                        }
                     }
                 }
                 .cardSurface()
@@ -91,11 +115,11 @@ struct CodeChallengeScreen: View {
                 VStack(spacing: Theme.Spacing.sm) {
                     AsyncButton(action: onSubmit) { Text(primaryTitle) }
                         .buttonStyle(PrimaryButtonStyle(isLoading: isBusy))
-                        .disabled(!Validation.isValidCode(code) || isBusy)
+                        .disabled(!Validation.isValidCode(code) || !hasValidEmail || isBusy)
 
                     AsyncButton("Reenviar código", action: onResend)
                         .buttonStyle(SecondaryButtonStyle())
-                        .disabled(isBusy)
+                        .disabled(!hasValidEmail || isBusy)
                 }
             }
             .padding(Theme.Spacing.md)

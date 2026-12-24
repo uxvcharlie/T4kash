@@ -11,7 +11,7 @@ struct OpportunityMapView: View {
     @State private var state: LoadState<[TaskItem]> = .idle
     @State private var position: MapCameraPosition = .automatic
     @State private var selectedTaskId: Int?
-    @State private var permissionMessage: String?
+    @State private var bannerMessage: String?
 
     /// Solo las tareas publicadas con coordenadas tienen sentido en el mapa.
     private var mappableTasks: [TaskItem] {
@@ -81,9 +81,9 @@ struct OpportunityMapView: View {
             }
             .ignoresSafeArea(edges: .bottom)
 
-            if let permissionMessage {
-                InlineErrorBanner(message: permissionMessage) {
-                    self.permissionMessage = nil
+            if let bannerMessage {
+                InlineErrorBanner(message: bannerMessage) {
+                    self.bannerMessage = nil
                 }
                 .padding(Theme.Spacing.md)
             }
@@ -147,7 +147,7 @@ struct OpportunityMapView: View {
             state = .loaded(tasks)
             await centerOnUser()
         } catch {
-            state = .failed(ErrorPresenter.message(for: error))
+            if let message = state.fail(with: error) { bannerMessage = message }
         }
     }
 
@@ -161,11 +161,11 @@ struct OpportunityMapView: View {
             ))
         case .denied:
             // Sin permiso el mapa sigue siendo útil: se encuadra a los marcadores.
-            permissionMessage = "Sin permiso de ubicación mostramos todas las oportunidades. "
+            bannerMessage = "Sin permiso de ubicación mostramos todas las oportunidades. "
                 + "Actívalo en Ajustes para centrarte en tu zona."
             position = .automatic
         case .restricted:
-            permissionMessage = "El acceso a la ubicación está restringido en este dispositivo."
+            bannerMessage = "El acceso a la ubicación está restringido en este dispositivo."
             position = .automatic
         case .failed:
             position = .automatic

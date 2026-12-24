@@ -89,6 +89,7 @@ struct PublicProfileView: View {
     @Environment(AppDependencies.self) private var dependencies
 
     @State private var state: LoadState<PublicProfile> = .idle
+    @State private var actionError: String?
 
     var body: some View {
         Group {
@@ -102,6 +103,10 @@ struct PublicProfileView: View {
             case let .loaded(profile):
                 ScrollView {
                     VStack(spacing: Theme.Spacing.md) {
+                        if let actionError {
+                            InlineErrorBanner(message: actionError) { self.actionError = nil }
+                        }
+
                         VStack(spacing: Theme.Spacing.sm) {
                             InitialsAvatar(
                                 initials: profile.identidad.iniciales,
@@ -135,7 +140,7 @@ struct PublicProfileView: View {
                             if let carrera = profile.identidad.nombreCarrera {
                                 Text(carrera)
                                     .font(Theme.Font.caption)
-                                    .foregroundStyle(Theme.Color.textSoft)
+                                    .foregroundStyle(Theme.Color.textMuted)
                             }
                         }
                         .frame(maxWidth: .infinity)
@@ -167,6 +172,15 @@ struct PublicProfileView: View {
                         }
                         .cardSurface()
 
+                        ReputationCard(
+                            profile: profile,
+                            emptyMessage: "Todavía no tiene calificaciones."
+                        )
+
+                        if !profile.ultimasResenas.isEmpty {
+                            RecentReviewsCard(reviews: profile.ultimasResenas)
+                        }
+
                         if let miembroDesde = profile.miembroDesde {
                             HStack {
                                 Label("Miembro desde", systemImage: "calendar")
@@ -182,7 +196,7 @@ struct PublicProfileView: View {
 
                         Text("El perfil público no muestra correo, carnet ni datos privados de la cuenta.")
                             .font(Theme.Font.caption)
-                            .foregroundStyle(Theme.Color.textSoft)
+                            .foregroundStyle(Theme.Color.textMuted)
                             .multilineTextAlignment(.center)
                     }
                     .padding(Theme.Spacing.md)
@@ -205,7 +219,7 @@ struct PublicProfileView: View {
         do {
             state = .loaded(try await dependencies.auth.publicProfile(username: username))
         } catch {
-            state = .failed(ErrorPresenter.message(for: error))
+            if let message = state.fail(with: error) { actionError = message }
         }
     }
 }
@@ -215,6 +229,7 @@ struct MyReportsView: View {
     @Environment(AppDependencies.self) private var dependencies
 
     @State private var state: LoadState<[Report]> = .idle
+    @State private var actionError: String?
 
     var body: some View {
         Group {
@@ -235,6 +250,10 @@ struct MyReportsView: View {
                 } else {
                     ScrollView {
                         LazyVStack(spacing: Theme.Spacing.xs) {
+                            if let actionError {
+                                InlineErrorBanner(message: actionError) { self.actionError = nil }
+                            }
+
                             ForEach(reports) { report in
                                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                                     HStack {
@@ -259,12 +278,12 @@ struct MyReportsView: View {
                                     if let descripcion = report.descripcion, !descripcion.isEmpty {
                                         Text(descripcion)
                                             .font(Theme.Font.caption)
-                                            .foregroundStyle(Theme.Color.textSoft)
+                                            .foregroundStyle(Theme.Color.textMuted)
                                     }
 
                                     Text(DisplayFormatter.dateTime(report.fechaReporte))
                                         .font(Theme.Font.caption)
-                                        .foregroundStyle(Theme.Color.textSoft)
+                                        .foregroundStyle(Theme.Color.textMuted)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .cardSurface(padding: Theme.Spacing.sm)
@@ -290,7 +309,7 @@ struct MyReportsView: View {
                 reports.sorted { ($0.fechaReporte ?? .distantPast) > ($1.fechaReporte ?? .distantPast) }
             )
         } catch {
-            state = .failed(ErrorPresenter.message(for: error))
+            if let message = state.fail(with: error) { actionError = message }
         }
     }
 }

@@ -252,7 +252,7 @@ struct PostCard: View {
                     }
                 }
                 .font(Theme.Font.caption)
-                .foregroundStyle(Theme.Color.textSoft)
+                .foregroundStyle(Theme.Color.textMuted)
             }
 
             Spacer(minLength: 0)

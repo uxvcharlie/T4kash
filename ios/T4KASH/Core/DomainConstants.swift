@@ -67,6 +67,14 @@ enum Domain {
         static let availabilityHours = 24
         static let deliveryHours = 3
         static let maximumBudget: Decimal = 1_000
+
+        /// Lo que hay que saber antes de reclamar. Las tareas rápidas siempre
+        /// se pagan en efectivo (`ApplicationService.claimQuickTask`).
+        static func claimMessage(presupuesto: Decimal) -> String {
+            "Te pagan \(DisplayFormatter.money(presupuesto)) en efectivo y tenés "
+                + "\(deliveryHours) horas para entregarla. "
+                + "Queda asignada a tu nombre de inmediato."
+        }
     }
 
     /// Estados de `tareas.estado_tarea`.
@@ -93,6 +101,7 @@ enum Domain {
         static let aceptada = "ACEPTADA"
         static let rechazada = "RECHAZADA"
         static let canceladaTarea = "CANCELADA_TAREA"
+        static let canceladaLimite = "CANCELADA_LIMITE"
 
         static func label(_ raw: String) -> String {
             switch raw {
@@ -100,6 +109,7 @@ enum Domain {
             case aceptada: "Aceptada"
             case rechazada: "Rechazada"
             case canceladaTarea: "Tarea cancelada"
+            case canceladaLimite: "Cancelada por límite de trabajos"
             default: raw.humanizedCode
             }
         }
@@ -109,13 +119,18 @@ enum Domain {
     enum EstadoTrabajo {
         static let pendientePago = "PENDIENTE_PAGO"
         static let enProceso = "EN_PROCESO"
+        /// El cliente aprobó la entrega y falta que el estudiante confirme el efectivo.
+        static let pagoEfectivoPendiente = "PAGO_EFECTIVO_PENDIENTE"
         static let finalizado = "FINALIZADO"
+        static let canceladoDisputa = "CANCELADO_DISPUTA"
 
         static func label(_ raw: String) -> String {
             switch raw {
             case pendientePago: "Pendiente de pago"
             case enProceso: "En proceso"
+            case pagoEfectivoPendiente: "Efectivo por confirmar"
             case finalizado: "Finalizado"
+            case canceladoDisputa: "Cancelado por disputa"
             default: raw.humanizedCode
             }
         }
@@ -158,7 +173,8 @@ enum Domain {
             case .pagadito:
                 "El monto queda retenido y se libera cuando apruebas la entrega."
             case .efectivo:
-                "Solo para tareas presenciales o rápidas. Ambas partes confirman la entrega del dinero."
+                "Solo para tareas presenciales o rápidas. T4KASH no retiene el dinero: "
+                    + "el estudiante confirma cuando lo recibe."
             }
         }
 
@@ -173,8 +189,12 @@ enum Domain {
     /// Estados de `pagos.estado_pago`.
     enum EstadoPago {
         static let pendientePago = "PENDIENTE_PAGO"
+        static let pagoRegistrado = "PAGO_REGISTRADO"
+        static let pagoEnVerificacion = "PAGO_EN_VERIFICACION"
         static let fondosRetenidos = "FONDOS_RETENIDOS"
-        static let liberado = "LIBERADO"
+        static let pagoLiberado = "PAGO_LIBERADO"
+        static let pagoExternoPendiente = "PAGO_EXTERNO_PENDIENTE"
+        static let pagoExternoConfirmado = "PAGO_EXTERNO_CONFIRMADO"
         static let pagoFallido = "PAGO_FALLIDO"
         static let pagoCancelado = "PAGO_CANCELADO"
         static let pagoExpirado = "PAGO_EXPIRADO"
@@ -185,8 +205,12 @@ enum Domain {
         static func label(_ raw: String) -> String {
             switch raw {
             case pendientePago: "Pendiente de pago"
+            case pagoRegistrado: "Pago registrado"
+            case pagoEnVerificacion: "Pago en verificación"
             case fondosRetenidos: "Fondos retenidos"
-            case liberado: "Liberado"
+            case pagoLiberado: "Pago liberado"
+            case pagoExternoPendiente: "Efectivo pendiente"
+            case pagoExternoConfirmado: "Efectivo confirmado"
             case pagoFallido: "Pago fallido"
             case pagoCancelado: "Pago cancelado"
             case pagoExpirado: "Pago expirado"
@@ -196,6 +220,18 @@ enum Domain {
             default: raw.humanizedCode
             }
         }
+    }
+
+    /// El backend redondea las coordenadas a una cuadrícula de 0.005° para quien
+    /// no participa en la tarea, unos 550 metros.
+    static let approximateLocationRadiusMeters: Double = 550
+
+    /// Porcentajes por defecto de `app.payments.*-fee-percent` en el backend.
+    /// La API no los expone, así que solo sirven para la cotización previa: los
+    /// montos definitivos siempre llegan calculados en `PaymentResponse`.
+    enum Comision {
+        static let porcentajeCliente: Decimal = 10
+        static let porcentajeEstudiante: Decimal = 5
     }
 
     /// `CreatePaymentDisputeRequest.solucionSolicitada`

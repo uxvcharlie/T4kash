@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Registro institucional.
+/// Registro con correo personal o institucional.
 ///
 /// La universidad se detecta por el dominio del correo y las carreras solo
 /// aparecen cuando hay coincidencia, tal como funciona el backend y Android.
@@ -35,7 +35,7 @@ struct RegisterView: View {
             VStack(spacing: Theme.Spacing.lg) {
                 AuthHeader(
                     title: "Crea tu cuenta",
-                    subtitle: "Usa tu correo institucional para que podamos reconocer tu universidad."
+                    subtitle: "Usá tu correo personal o institucional. Con el institucional reconocemos tu universidad."
                 )
 
                 if let error = viewModel.errorMessage {
@@ -54,8 +54,8 @@ struct RegisterView: View {
                     }
 
                     LabeledField(
-                        label: "Correo institucional",
-                        hint: "Detectamos tu universidad a partir del dominio.",
+                        label: "Correo personal o institucional",
+                        hint: "Si es institucional, detectamos tu universidad a partir del dominio.",
                         error: correo.isEmpty || Validation.isValidEmail(correo)
                             ? nil
                             : "Escribe un correo válido."
@@ -125,7 +125,7 @@ struct RegisterView: View {
 
                 Text("Al continuar recibirás un código para activar tu cuenta.")
                     .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Color.textSoft)
+                    .foregroundStyle(Theme.Color.textMuted)
                     .multilineTextAlignment(.center)
             }
             .padding(Theme.Spacing.md)
@@ -188,7 +188,7 @@ struct RegisterView: View {
             }
         } else if !correo.isEmpty && Validation.isValidEmail(correo) {
             Label(
-                "No reconocemos ese dominio institucional. Puedes continuar, pero tu perfil no mostrará universidad.",
+                "Ese dominio no es de una universidad registrada. Podés continuar, pero tu perfil no mostrará universidad.",
                 systemImage: "info.circle"
             )
             .font(Theme.Font.caption)
