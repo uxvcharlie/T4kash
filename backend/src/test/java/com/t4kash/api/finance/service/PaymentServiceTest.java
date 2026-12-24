@@ -2,11 +2,16 @@ package com.t4kash.api.finance.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.t4kash.api.communication.service.NotificationService;
+import com.t4kash.api.exception.PaymentProviderException;
+import com.t4kash.api.exception.ResourceConflictException;
+import com.t4kash.api.finance.dto.CheckoutResponse;
 import com.t4kash.api.finance.dto.PaymentResponse;
 import com.t4kash.api.finance.entity.EventoWebhookPago;
+import com.t4kash.api.finance.entity.IntentoPago;
 import com.t4kash.api.finance.entity.Pago;
 import com.t4kash.api.finance.repository.EventoWebhookPagoRepository;
 import com.t4kash.api.finance.repository.DisputaPagoRepository;
+import com.t4kash.api.finance.repository.IntentoPagoRepository;
 import com.t4kash.api.finance.repository.PagoRepository;
 import com.t4kash.api.finance.repository.TransaccionPagoRepository;
 import com.t4kash.api.marketplace.entity.Postulacion;
@@ -17,9 +22,12 @@ import com.t4kash.api.marketplace.service.TaskService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -30,11 +38,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class PaymentServiceTest {
     private PagoRepository paymentRepository;
+    private IntentoPagoRepository attemptRepository;
+    private TaskService taskService;
     private TransaccionPagoRepository movementRepository;
     private EventoWebhookPagoRepository webhookRepository;
     private DisputaPagoRepository disputeRepository;
@@ -47,6 +58,8 @@ class PaymentServiceTest {
     @BeforeEach
     void setUp() {
         paymentRepository = mock(PagoRepository.class);
+        attemptRepository = mock(IntentoPagoRepository.class);
+        taskService = mock(TaskService.class);
         movementRepository = mock(TransaccionPagoRepository.class);
         webhookRepository = mock(EventoWebhookPagoRepository.class);
         disputeRepository = mock(DisputaPagoRepository.class);
@@ -56,16 +69,18 @@ class PaymentServiceTest {
         webhookVerifier = mock(PagaditoWebhookVerifier.class);
         service = new PaymentService(
                 paymentRepository,
+                attemptRepository,
                 movementRepository,
                 disputeRepository,
                 ledgerService,
                 webhookRepository,
                 jobRepository,
-                mock(TaskService.class),
+                taskService,
                 pagaditoClient,
                 webhookVerifier,
                 mock(NotificationService.class),
                 new ObjectMapper(),
+                new TransactionTemplate(mock(PlatformTransactionManager.class)),
                 new BigDecimal("10.00"),
                 new BigDecimal("5.00"),
                 BigDecimal.ZERO,
@@ -183,6 +198,8 @@ class PaymentServiceTest {
     @Test
     void lateRegisteredStatusDoesNotRegressHeldFunds() {
         Pago payment = completePayment("FONDOS_RETENIDOS");
+        attempt(1L, "T4KASH-TEST", "token-1");
+        when(paymentRepository.findById(9)).thenReturn(Optional.of(payment));
         when(paymentRepository.findByIdForUpdate(9)).thenReturn(Optional.of(payment));
         when(pagaditoClient.getStatus("token-1"))
                 .thenReturn(new PagaditoClient.TransactionStatus("REGISTERED", null, null));
@@ -193,18 +210,107 @@ class PaymentServiceTest {
     }
 
     @Test
-    void returnAssociatesTokenUsingCommerceReference() {
+    void returnIsRejectedWhenThePaymentHasNoTokenYet() {
+        assertThrows(
+                ResourceConflictException.class,
+                () -> service.processReturn("token-ajeno", "T4KASH-TEST")
+        );
+
+        verify(pagaditoClient, never()).getStatus(any());
+        verify(paymentRepository, never()).save(any());
+    }
+
+    @Test
+    void returnIsRejectedWhenTheTokenBelongsToAnotherReference() {
+        attempt(1L, "T4KASH-TEST", "token-1");
+
+        assertThrows(
+                ResourceConflictException.class,
+                () -> service.processReturn("token-1", "T4KASH-OTRO")
+        );
+
+        verify(pagaditoClient, never()).getStatus(any());
+    }
+
+    @Test
+    void providerDataOfAnotherPaymentIsNotApplied() {
         Pago payment = completePayment("PENDIENTE_PAGO");
-        payment.setReferenciaProveedor(null);
-        when(paymentRepository.findByReferenciaComercioForUpdate("T4KASH-TEST"))
-                .thenReturn(Optional.of(payment));
-        when(pagaditoClient.getStatus("token-return"))
-                .thenReturn(new PagaditoClient.TransactionStatus("REGISTERED", null, null));
+        attempt(1L, "T4KASH-TEST", "token-1");
+        when(paymentRepository.findByIdForUpdate(9)).thenReturn(Optional.of(payment));
 
-        String status = service.processReturn("token-return", "T4KASH-TEST");
+        for (PagaditoClient.TransactionStatus foreign : List.of(
+                new PagaditoClient.TransactionStatus("COMPLETED", null, null, "T4KASH-OTRO", null, null),
+                new PagaditoClient.TransactionStatus(
+                        "COMPLETED", null, null, null, new BigDecimal("1.00"), null
+                ),
+                new PagaditoClient.TransactionStatus(
+                        "COMPLETED", null, null, null, new BigDecimal("101"), "USD"
+                )
+        )) {
+            when(pagaditoClient.getStatus("token-1")).thenReturn(foreign);
+            assertThrows(
+                    ResourceConflictException.class,
+                    () -> service.processReturn("token-1", "T4KASH-TEST")
+            );
+        }
 
-        assertEquals("PAGO_REGISTRADO", status);
-        assertEquals("token-return", payment.getReferenciaProveedor());
+        assertEquals("PENDIENTE_PAGO", payment.getEstadoPago());
+    }
+
+    @Test
+    void lateCompletedStillConfirmsAPaymentMarkedAsExpired() {
+        Pago payment = completePayment("PAGO_EXPIRADO");
+        attempt(1L, "T4KASH-TEST", "token-1");
+        TrabajoAsignado job = job(30);
+        when(paymentRepository.findById(9)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findByIdForUpdate(9)).thenReturn(Optional.of(payment));
+        when(jobRepository.findById(30)).thenReturn(Optional.of(job));
+        providerReports("COMPLETED");
+
+        PaymentResponse response = service.refreshStatus(1, 9);
+
+        assertEquals("FONDOS_RETENIDOS", response.estadoPago());
+        assertEquals("EN_PROCESO", job.getEstadoTrabajo());
+        verify(ledgerService, never()).registerDuplicateCharge(any(), any());
+    }
+
+    @Test
+    void checkoutReturnsTheSameLinkWhileItIsStillOpenInPagadito() {
+        Pago payment = checkoutReady("PENDIENTE_PAGO");
+        IntentoPago attempt = attempt(1L, "T4KASH-TEST", "token-1");
+        attempt.setUrlCheckout("https://sandbox.pagadito.com/?token=token-1");
+        providerReports("REGISTERED");
+
+        CheckoutResponse response = service.createCheckout(1, 30);
+
+        assertEquals("https://sandbox.pagadito.com/?token=token-1", response.checkoutUrl());
+        assertEquals("token-1", payment.getReferenciaProveedor());
+        verify(pagaditoClient, never()).checkout(any(), any(), any(), any());
+    }
+
+    @Test
+    void checkoutWaitsWhilePagaditoVerifiesThePreviousPayment() {
+        Pago payment = checkoutReady("PENDIENTE_PAGO");
+        attempt(1L, "T4KASH-TEST", "token-1");
+        providerReports("VERIFYING");
+
+        assertThrows(ResourceConflictException.class, () -> service.createCheckout(1, 30));
+
+        assertEquals("PAGO_EN_VERIFICACION", payment.getEstadoPago());
+        verify(pagaditoClient, never()).checkout(any(), any(), any(), any());
+    }
+
+    @Test
+    void checkoutIsNotCreatedWhenThePreviousStatusIsUnknown() {
+        checkoutReady("PENDIENTE_PAGO");
+        attempt(1L, "T4KASH-TEST", "token-1");
+        when(pagaditoClient.getStatus("token-1"))
+                .thenThrow(new PaymentProviderException("Sin respuesta."));
+
+        assertThrows(PaymentProviderException.class, () -> service.createCheckout(1, 30));
+
+        verify(pagaditoClient, never()).checkout(any(), any(), any(), any());
+        verify(attemptRepository, never()).save(any());
     }
 
     @Test
@@ -213,8 +319,8 @@ class PaymentServiceTest {
         when(webhookRepository.findByProveedorPagoAndEntornoPagoAndIdEventoProveedor(
                 "PAGADITO", "SANDBOX", "event-1"
         )).thenReturn(Optional.empty());
-        when(paymentRepository.findByReferenciaComercioForUpdate("T4KASH-TEST"))
-                .thenReturn(Optional.of(payment));
+        attempt(1L, "T4KASH-TEST", "token-1");
+        when(paymentRepository.findByIdForUpdate(9)).thenReturn(Optional.of(payment));
         when(webhookVerifier.verify(any(), any(), any())).thenReturn(true);
         String body = """
                 {
@@ -238,6 +344,32 @@ class PaymentServiceTest {
                 ArgumentCaptor.forClass(EventoWebhookPago.class);
         verify(webhookRepository, atLeast(2)).save(eventCaptor.capture());
         assertEquals("ERROR", eventCaptor.getValue().getEstadoProcesamiento());
+    }
+
+    private IntentoPago attempt(Long id, String reference, String token) {
+        IntentoPago attempt = new IntentoPago();
+        attempt.setIdIntento(id);
+        attempt.setIdPago(9);
+        attempt.setReferenciaComercio(reference);
+        attempt.setReferenciaProveedor(token);
+        when(attemptRepository.findPaymentIdByReferenciaComercio(reference)).thenReturn(Optional.of(9));
+        when(attemptRepository.findByReferenciaComercio(reference)).thenReturn(Optional.of(attempt));
+        when(attemptRepository.findByReferenciaProveedor(token)).thenReturn(Optional.of(attempt));
+        return attempt;
+    }
+
+    private void providerReports(String status) {
+        when(pagaditoClient.getStatus("token-1"))
+                .thenReturn(new PagaditoClient.TransactionStatus(status, "REF-1", null));
+    }
+
+    private Pago checkoutReady(String status) {
+        Pago payment = completePayment(status);
+        when(paymentRepository.findByIdTrabajo(30)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findByIdForUpdate(9)).thenReturn(Optional.of(payment));
+        when(jobRepository.findById(30)).thenReturn(Optional.of(job(30)));
+        when(taskService.findTaskEntity(10)).thenReturn(task("REMOTA"));
+        return payment;
     }
 
     private Pago completePayment(String status) {

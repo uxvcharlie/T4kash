@@ -28,14 +28,16 @@ public class BrevoEmailClient {
             @Value("${app.mail.brevo-api-url:https://api.brevo.com}") String apiUrl,
             @Value("${app.mail.brevo-api-key:}") String apiKey,
             @Value("${app.mail.from:}") String from,
-            @Value("${app.mail.from-name:T4KASH}") String fromName
+            @Value("${app.mail.from-name:T4KASH}") String fromName,
+            @Value("${app.http.connect-timeout:5000}") Duration connectTimeout,
+            @Value("${app.mail.brevo-read-timeout:15000}") Duration readTimeout
     ) {
         HttpClient httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(10))
+                .connectTimeout(connectTimeout)
                 .build();
         JdkClientHttpRequestFactory requestFactory =
                 new JdkClientHttpRequestFactory(httpClient);
-        requestFactory.setReadTimeout(Duration.ofSeconds(15));
+        requestFactory.setReadTimeout(readTimeout);
 
         this.restClient = RestClient.builder()
                 .baseUrl(apiUrl)

@@ -1,5 +1,6 @@
 package com.t4kash.api.finance.service;
 
+import com.t4kash.api.config.ExternalHttpTimeouts;
 import com.t4kash.api.exception.PaymentProviderException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -11,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.Signature;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.Locale;
 import java.util.zip.CRC32;
@@ -22,9 +24,13 @@ public class PagaditoWebhookVerifier {
 
     public PagaditoWebhookVerifier(
             RestClient.Builder restClientBuilder,
-            @Value("${app.pagadito.wsk:}") String wsk
+            @Value("${app.pagadito.wsk:}") String wsk,
+            @Value("${app.http.connect-timeout:5000}") Duration connectTimeout,
+            @Value("${app.pagadito.read-timeout:15000}") Duration readTimeout
     ) {
-        this.restClient = restClientBuilder.build();
+        this.restClient = restClientBuilder
+                .requestFactory(ExternalHttpTimeouts.requestFactory(connectTimeout, readTimeout))
+                .build();
         this.wsk = wsk;
     }
 

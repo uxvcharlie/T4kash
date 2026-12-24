@@ -2,6 +2,7 @@ package com.t4kash.api.finance.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.t4kash.api.config.ExternalHttpTimeouts;
 import com.t4kash.api.exception.PaymentProviderException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
@@ -16,6 +17,7 @@ import java.math.BigDecimal;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -40,9 +42,13 @@ public class PagaditoClient {
             @Value("${app.pagadito.enabled:false}") boolean enabled,
             @Value("${app.pagadito.endpoint:https://sandbox.pagadito.com/comercios/wspg/charges.php}") String endpoint,
             @Value("${app.pagadito.uid:}") String uid,
-            @Value("${app.pagadito.wsk:}") String wsk
+            @Value("${app.pagadito.wsk:}") String wsk,
+            @Value("${app.http.connect-timeout:5000}") Duration connectTimeout,
+            @Value("${app.pagadito.read-timeout:15000}") Duration readTimeout
     ) {
-        this.restClient = restClientBuilder.build();
+        this.restClient = restClientBuilder
+                .requestFactory(ExternalHttpTimeouts.requestFactory(connectTimeout, readTimeout))
+                .build();
         this.objectMapper = objectMapper;
         this.enabled = enabled;
         this.endpoint = endpoint;
@@ -80,7 +86,14 @@ public class PagaditoClient {
         if (checkoutUrl.isBlank()) {
             throw new PaymentProviderException("Pagadito no devolvio la direccion de pago.");
         }
-        return new Checkout(checkoutUrl, extractTransactionToken(checkoutUrl));
+        String transactionToken = extractTransactionToken(checkoutUrl);
+        if (transactionToken == null || transactionToken.isBlank()) {
+            // Sin token no hay forma de comprobar despues que ese cobro es de este pago.
+            throw new PaymentProviderException(
+                    "Pagadito no devolvió el identificador del pago. No se hizo ningún cobro; intentá de nuevo."
+            );
+        }
+        return new Checkout(checkoutUrl, transactionToken);
     }
 
     public TransactionStatus getStatus(String transactionToken) {
@@ -99,11 +112,32 @@ public class PagaditoClient {
                 throw new PaymentProviderException("Pagadito devolvio un estado no reconocido.", exception);
             }
         }
+        JsonNode amount = value.path("amount");
         return new TransactionStatus(
                 value.path("status").asText().toUpperCase(Locale.ROOT),
                 value.path("reference").asText(null),
-                value.path("date_trans").asText(null)
+                value.path("date_trans").asText(null),
+                optionalText(value.path("ern")),
+                optionalAmount(amount.isObject() ? amount.path("total") : amount),
+                optionalText(amount.isObject() ? amount.path("currency") : value.path("currency"))
         );
+    }
+
+    private String optionalText(JsonNode node) {
+        String value = node.asText(null);
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private BigDecimal optionalAmount(JsonNode node) {
+        String value = optionalText(node);
+        if (value == null) {
+            return null;
+        }
+        try {
+            return new BigDecimal(value);
+        } catch (NumberFormatException exception) {
+            throw new PaymentProviderException("Pagadito devolvio un monto no reconocido.", exception);
+        }
     }
 
     private String connect() {
@@ -231,5 +265,18 @@ public class PagaditoClient {
     }
 
     public record Checkout(String url, String transactionToken) { }
-    public record TransactionStatus(String status, String reference, String transactionDate) { }
+
+    /** {@code commerceReference}, {@code amount} y {@code currency} son nulos si Pagadito no los informa. */
+    public record TransactionStatus(
+            String status,
+            String reference,
+            String transactionDate,
+            String commerceReference,
+            BigDecimal amount,
+            String currency
+    ) {
+        public TransactionStatus(String status, String reference, String transactionDate) {
+            this(status, reference, transactionDate, null, null, null);
+        }
+    }
 }

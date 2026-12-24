@@ -183,6 +183,21 @@ class ApplicationServiceTest {
     }
 
     @Test
+    void applicationWithoutPriceKeepsTheBudgetPublishedAtThatMoment() {
+        Tarea task = task(10, "PUBLICADA", LocalDateTime.now().plusDays(1));
+        task.setPresupuesto(new BigDecimal("150.00"));
+        when(tareaRepository.findById(10)).thenReturn(Optional.of(task));
+        when(estudianteRepository.existsById(2)).thenReturn(true);
+        when(postulacionRepository.save(any(Postulacion.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        var response = service.applyToTask(2, 10, new CreateApplicationRequest("Me interesa.", null));
+        task.setPresupuesto(new BigDecimal("50.00"));
+
+        assertEquals(new BigDecimal("150.00"), response.precioPropuesto());
+    }
+
+    @Test
     void studentCannotExceedThreeApplicationAttempts() {
         Tarea task = task(10, "PUBLICADA", LocalDateTime.now().plusDays(1));
         Postulacion previous = application(90, 10, 2);
