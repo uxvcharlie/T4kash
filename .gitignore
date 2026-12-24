@@ -29,7 +29,8 @@ Thumbs.db
 CLAUDE.md
 graphify-out/
 
-# Ignorar credenciales de Firebase
+# Ignorar credenciales y configuración de Firebase de cada proyecto
+mobile/app/google-services.json
 *firebase-adminsdk*.json
 
 # Xcode / iOS

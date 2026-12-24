@@ -72,7 +72,7 @@ flowchart LR
 | Moderación, reportes y administración | Operativo |
 | Calificaciones y reputación | Operativo |
 | KYC de identidad | Integrado con Didit Hosted Sessions |
-| Notificaciones push FCM | Backend listo; Android necesita `google-services.json` y un servicio de mensajería |
+| Notificaciones push FCM | Listas en backend y Android; falta agregar `mobile/app/google-services.json` del proyecto de Firebase y probar un envío real |
 | Aplicación iOS (SwiftUI) | Implementada contra la misma API; pendiente de compilar y probar en Xcode |
 
 ## Funciones principales

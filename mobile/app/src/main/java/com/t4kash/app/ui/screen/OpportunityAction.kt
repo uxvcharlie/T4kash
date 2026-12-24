@@ -46,7 +46,7 @@ internal fun opportunityAction(
             notice = if (job != null) {
                 "Este trabajo es tuyo."
             } else {
-                "Te eligieron. El trabajo está en tu perfil, en Trabajos asignados."
+                "Te eligieron. El trabajo está en tu perfil, en Mis trabajos."
             }
         )
     }
