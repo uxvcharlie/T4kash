@@ -42,6 +42,9 @@ enum APIError: LocalizedError, Equatable {
     /// Error no clasificado.
     case unknown(String)
 
+    /// La petición se canceló, por ejemplo al salir de la pantalla. No es una falla.
+    static let cancelled = APIError.unknown("Solicitud cancelada.")
+
     var errorDescription: String? {
         switch self {
         case .invalidURL:
@@ -128,7 +131,7 @@ enum APIError: LocalizedError, Equatable {
         case NSURLErrorTimedOut:
             return .timeout
         case NSURLErrorCancelled:
-            return .unknown("Solicitud cancelada.")
+            return .cancelled
         default:
             return .unknown(error.localizedDescription)
         }

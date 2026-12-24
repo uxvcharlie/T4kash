@@ -121,7 +121,7 @@ struct TaskComposerView: View {
                         .frame(minHeight: 120)
                     Text("Describe qué necesitas, cuándo y qué esperas recibir.")
                         .font(Theme.Font.caption)
-                        .foregroundStyle(Theme.Color.textSoft)
+                        .foregroundStyle(Theme.Color.textMuted)
                 }
 
                 if isLoadingCategories {

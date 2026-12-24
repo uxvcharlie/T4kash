@@ -14,6 +14,8 @@ struct TaskDetailView: View {
     @State private var showReportSheet = false
     @State private var showEditor = false
     @State private var confirmCancel = false
+    @State private var confirmClaim = false
+    @State private var isClaiming = false
 
     var body: some View {
         Group {
@@ -64,7 +66,11 @@ struct TaskDetailView: View {
                     descriptionCard(task: task)
 
                     if let coordinates = task.coordenadas {
-                        locationCard(task: task, coordinates: coordinates)
+                        locationCard(
+                            task: task,
+                            coordinates: coordinates,
+                            isExact: viewModel.canSeeExactLocation
+                        )
                     }
 
                     attachmentsCard(task: task, viewModel: viewModel)
@@ -229,12 +235,15 @@ struct TaskDetailView: View {
 
     private func locationCard(
         task: TaskItem,
-        coordinates: (latitude: Double, longitude: Double)
+        coordinates: (latitude: Double, longitude: Double),
+        isExact: Bool
     ) -> some View {
         let coordinate = CLLocationCoordinate2D(
             latitude: coordinates.latitude,
             longitude: coordinates.longitude
         )
+        // La zona aproximada es más ancha que el encuadre de un punto exacto.
+        let span = isExact ? 0.01 : 0.02
 
         return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             SectionHeader("Ubicación")
@@ -245,27 +254,44 @@ struct TaskDetailView: View {
                     .foregroundStyle(Theme.Color.textMuted)
             }
 
+            if !isExact {
+                Label("Zona aproximada", systemImage: "circle.dashed")
+                    .font(Theme.Font.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.Color.text)
+                Text("La ubicación exacta solo la ven quien publicó la tarea y el estudiante asignado.")
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Color.textMuted)
+            }
+
             Map(initialPosition: .region(
                 MKCoordinateRegion(
                     center: coordinate,
-                    span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
+                    span: MKCoordinateSpan(latitudeDelta: span, longitudeDelta: span)
                 )
             )) {
-                Marker(task.titulo, coordinate: coordinate)
-                    .tint(Theme.Color.primary)
+                if isExact {
+                    Marker(task.titulo, coordinate: coordinate)
+                        .tint(Theme.Color.primary)
+                } else {
+                    MapCircle(center: coordinate, radius: Domain.approximateLocationRadiusMeters)
+                        .foregroundStyle(Theme.Color.primary.opacity(0.2))
+                        .stroke(Theme.Color.primary, lineWidth: 2)
+                }
             }
             .frame(height: 180)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
             .allowsHitTesting(false)
 
-            Button {
-                openInMaps(coordinate: coordinate, name: task.titulo)
-            } label: {
-                Label("Abrir en Mapas", systemImage: "arrow.triangle.turn.up.right.circle")
-                    .font(Theme.Font.footnote.weight(.semibold))
+            if isExact {
+                Button {
+                    openInMaps(coordinate: coordinate, name: task.titulo)
+                } label: {
+                    Label("Abrir en Mapas", systemImage: "arrow.triangle.turn.up.right.circle")
+                        .font(Theme.Font.footnote.weight(.semibold))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.Color.primary)
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(Theme.Color.primary)
         }
         .cardSurface()
     }
@@ -386,17 +412,23 @@ struct TaskDetailView: View {
                 }
                 .buttonStyle(.plain)
             } else if task.esTareaRapida && task.estaPublicada {
-                AsyncButton {
-                    _ = await viewModel.claimQuickTask()
+                Button {
+                    confirmClaim = true
                 } label: {
                     Label("Reclamar tarea rápida", systemImage: "bolt.fill")
                 }
-                .buttonStyle(PrimaryButtonStyle())
+                .buttonStyle(PrimaryButtonStyle(isLoading: isClaiming))
+                .disabled(isClaiming)
+                .alert("¿Reclamar esta tarea?", isPresented: $confirmClaim) {
+                    Button("Cancelar", role: .cancel) {}
+                    Button("Reclamar") { Task { await claim(viewModel: viewModel) } }
+                } message: {
+                    Text(Domain.QuickTask.claimMessage(presupuesto: task.presupuesto))
+                }
 
-                Text("Al reclamarla queda asignada a tu nombre de inmediato y tienes "
-                     + "\(Domain.QuickTask.deliveryHours) horas para entregarla.")
+                Text(Domain.QuickTask.claimMessage(presupuesto: task.presupuesto))
                     .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Color.textSoft)
+                    .foregroundStyle(Theme.Color.textMuted)
                     .multilineTextAlignment(.center)
             } else if viewModel.canApply {
                 Button("Postularme") { showApplySheet = true }
@@ -411,6 +443,13 @@ struct TaskDetailView: View {
                     .foregroundStyle(Theme.Color.textMuted)
             }
         }
+    }
+
+    private func claim(viewModel: TaskDetailViewModel) async {
+        guard !isClaiming else { return }
+        isClaiming = true
+        defer { isClaiming = false }
+        _ = await viewModel.claimQuickTask()
     }
 
     private func openInMaps(coordinate: CLLocationCoordinate2D, name: String) {

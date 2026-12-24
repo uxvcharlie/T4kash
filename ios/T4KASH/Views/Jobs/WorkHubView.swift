@@ -43,6 +43,12 @@ struct WorkHubView: View {
             .padding(.horizontal, Theme.Spacing.md)
             .padding(.bottom, Theme.Spacing.xs)
 
+            if let error = viewModel.actionError {
+                InlineErrorBanner(message: error) { model.actionError = nil }
+                    .padding(.horizontal, Theme.Spacing.md)
+                    .padding(.bottom, Theme.Spacing.xs)
+            }
+
             switch viewModel.section {
             case .jobs: jobsSection(viewModel: viewModel)
             case .applications: applicationsSection(viewModel: viewModel)
@@ -281,7 +287,7 @@ struct JobCard: View {
                 if let entrega = job.fechaEntregaEsperada {
                     Label(DisplayFormatter.dateTime(entrega), systemImage: "calendar")
                         .font(Theme.Font.caption)
-                        .foregroundStyle(Theme.Color.textSoft)
+                        .foregroundStyle(Theme.Color.textMuted)
                 }
             }
         }
@@ -324,7 +330,7 @@ struct SentApplicationCard: View {
                 Spacer(minLength: 0)
                 Text(DisplayFormatter.relative(application.fechaPostulacion))
                     .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Color.textSoft)
+                    .foregroundStyle(Theme.Color.textMuted)
             }
         }
         .cardSurface()
@@ -359,7 +365,7 @@ struct MyPublicationCard: View {
                 Spacer(minLength: 0)
                 Text(DisplayFormatter.relative(task.fechaPublicacion))
                     .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Color.textSoft)
+                    .foregroundStyle(Theme.Color.textMuted)
             }
         }
         .cardSurface()

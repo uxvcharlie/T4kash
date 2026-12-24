@@ -26,7 +26,7 @@ struct LoginView: View {
             VStack(spacing: Theme.Spacing.lg) {
                 AuthHeader(
                     title: "Bienvenido de vuelta",
-                    subtitle: "Accede con tu correo institucional para continuar."
+                    subtitle: "Accede con tu correo personal o institucional para continuar."
                 )
 
                 if let notice = session.sessionExpiredNotice {
@@ -40,7 +40,7 @@ struct LoginView: View {
                 }
 
                 VStack(spacing: Theme.Spacing.md) {
-                    LabeledField(label: "Correo institucional") {
+                    LabeledField(label: "Correo personal o institucional") {
                         TextField("nombre@universidad.edu.ni", text: $correo)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -104,11 +104,20 @@ struct LoginView: View {
                     }
                     .buttonStyle(SecondaryButtonStyle())
                     .disabled(viewModel.isBusy)
+
+                    Button("Ya tengo un código de verificación") {
+                        viewModel.resumeEmailVerification(correo: correo)
+                        path.append(AuthRoute.verifyEmail)
+                    }
+                    .font(Theme.Font.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.Color.primary)
+                    .frame(minHeight: 44)
+                    .disabled(viewModel.isBusy)
                 }
 
                 Text("Te enviaremos un código de acceso de un solo uso a tu correo.")
                     .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Color.textSoft)
+                    .foregroundStyle(Theme.Color.textMuted)
                     .multilineTextAlignment(.center)
             }
             .padding(Theme.Spacing.md)

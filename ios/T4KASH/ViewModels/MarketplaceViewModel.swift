@@ -15,6 +15,8 @@ final class MarketplaceViewModel {
     private(set) var categories: [Category] = []
     private(set) var isLoadingMore = false
     private(set) var hasMorePages = true
+    /// Falla al refrescar cuando ya había oportunidades en pantalla.
+    var actionError: String?
 
     var searchText = ""
     var selectedCategory: Category?
@@ -82,11 +84,7 @@ final class MarketplaceViewModel {
             state = .loaded(loadedTasks)
         } catch {
             // Si ya había datos en pantalla, se conservan y el error se muestra aparte.
-            if allTasks.isEmpty {
-                state = .failed(ErrorPresenter.message(for: error))
-            } else {
-                state = .loaded(allTasks)
-            }
+            if let message = state.fail(with: error) { actionError = message }
         }
     }
 

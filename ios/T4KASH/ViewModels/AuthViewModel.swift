@@ -136,7 +136,7 @@ final class AuthViewModel {
     func verifyEmail(codigo: String) async -> Bool {
         await run {
             let response = try await repository.verifyEmail(
-                correo: pendingEmail,
+                correo: pendingEmail.trimmingCharacters(in: .whitespaces),
                 codigo: codigo
             )
             session.start(with: response)
@@ -144,9 +144,21 @@ final class AuthViewModel {
         }
     }
 
+    /// Retoma una activación que quedó a medias, por ejemplo al cerrar la app.
+    /// No se conoce el vencimiento del código, así que la pantalla no lo afirma.
+    func resumeEmailVerification(correo: String) {
+        clearMessages()
+        pendingEmail = Validation.isValidEmail(correo)
+            ? correo.trimmingCharacters(in: .whitespaces).lowercased()
+            : ""
+        challengeExpiresAt = nil
+    }
+
     func resendVerification() async {
         _ = await run {
-            let challenge = try await repository.resendVerification(correo: pendingEmail)
+            let challenge = try await repository.resendVerification(
+                correo: pendingEmail.trimmingCharacters(in: .whitespaces)
+            )
             challengeExpiresAt = challenge.fechaExpiracion
             infoMessage = challenge.mensaje
             return true

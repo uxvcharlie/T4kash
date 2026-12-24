@@ -15,6 +15,10 @@ struct Payment: Codable, Identifiable, Equatable {
     let montoEstudiante: Decimal
     let porcentajeComisionPlataforma: Decimal?
     let comisionPlataforma: Decimal?
+    /// El cliente la paga por encima del precio acordado.
+    let comisionCliente: Decimal?
+    /// Al estudiante se le retiene del precio acordado.
+    let comisionEstudiante: Decimal?
     let comisionProcesador: Decimal?
     let impuestoProcesador: Decimal?
     let montoTotalCliente: Decimal
@@ -36,6 +40,96 @@ struct Payment: Codable, Identifiable, Equatable {
     var fondosRetenidos: Bool { estadoPago == Domain.EstadoPago.fondosRetenidos }
     var enDisputa: Bool { estadoPago == Domain.EstadoPago.enDisputa }
     var esSandbox: Bool { entornoPago == "SANDBOX" }
+
+    /// `montoEstudiante` ya viene con la comisión del estudiante descontada.
+    var montoAcordado: Decimal { montoEstudiante + (comisionEstudiante ?? 0) }
+
+    /// Cargos de la pasarela con su impuesto. Los paga el cliente.
+    var cargosProcesador: Decimal { (comisionProcesador ?? 0) + (impuestoProcesador ?? 0) }
+
+    /// Cada parte ve solo su propia comisión, y las cuentas le cierran.
+    func desglose(paraCliente: Bool) -> [PaymentLine] {
+        var lines = [PaymentLine(label: "Precio acordado", monto: montoAcordado, icon: "tag")]
+        if paraCliente {
+            if let comisionCliente, comisionCliente > 0 {
+                lines.append(
+                    PaymentLine(label: "Comisión de T4KASH", monto: comisionCliente, icon: "percent")
+                )
+            }
+            if cargosProcesador > 0 {
+                lines.append(
+                    PaymentLine(label: "Cargos de Pagadito", monto: cargosProcesador, icon: "creditcard")
+                )
+            }
+            lines.append(
+                PaymentLine(
+                    label: "Total a pagar",
+                    monto: montoTotalCliente,
+                    icon: "sum",
+                    esTotal: true
+                )
+            )
+        } else {
+            if let comisionEstudiante, comisionEstudiante > 0 {
+                lines.append(
+                    PaymentLine(
+                        label: "Comisión que se te retiene",
+                        monto: comisionEstudiante,
+                        icon: "percent"
+                    )
+                )
+            }
+            lines.append(
+                PaymentLine(
+                    label: "Recibirás",
+                    monto: montoEstudiante,
+                    icon: "person.badge.key",
+                    esTotal: true
+                )
+            )
+        }
+        return lines
+    }
+}
+
+/// Renglón del desglose de un pago.
+struct PaymentLine: Identifiable, Equatable {
+    let label: String
+    let monto: Decimal
+    let icon: String
+    var esTotal = false
+
+    var id: String { label }
+}
+
+/// Cotización que ve el cliente antes de aceptar una postulación. Repite el
+/// cálculo de `PaymentService.createForAcceptedApplication`.
+struct PaymentQuote: Equatable {
+    let montoAcordado: Decimal
+    let comisionCliente: Decimal
+    let comisionEstudiante: Decimal
+
+    var totalCliente: Decimal { montoAcordado + comisionCliente }
+    var recibeEstudiante: Decimal { montoAcordado - comisionEstudiante }
+
+    init(monto: Decimal, metodo: Domain.MetodoPago) {
+        montoAcordado = monto
+        // El efectivo va directo entre las partes y no paga comisión.
+        let cobraComision = metodo == .pagadito
+        comisionCliente = cobraComision
+            ? Self.comision(sobre: monto, porcentaje: Domain.Comision.porcentajeCliente)
+            : 0
+        comisionEstudiante = cobraComision
+            ? Self.comision(sobre: monto, porcentaje: Domain.Comision.porcentajeEstudiante)
+            : 0
+    }
+
+    private static func comision(sobre monto: Decimal, porcentaje: Decimal) -> Decimal {
+        var exacta = monto * porcentaje / 100
+        var redondeada = Decimal()
+        NSDecimalRound(&redondeada, &exacta, 2, .plain)
+        return redondeada
+    }
 }
 
 /// `finance/dto/CheckoutResponse`

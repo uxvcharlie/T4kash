@@ -72,7 +72,8 @@ enum StatusTint {
         switch estado {
         case Domain.EstadoPostulacion.pendiente: Theme.Color.warning
         case Domain.EstadoPostulacion.aceptada: Theme.Color.success
-        case Domain.EstadoPostulacion.rechazada, Domain.EstadoPostulacion.canceladaTarea:
+        case Domain.EstadoPostulacion.rechazada, Domain.EstadoPostulacion.canceladaTarea,
+             Domain.EstadoPostulacion.canceladaLimite:
             Theme.Color.danger
         default: Theme.Color.textMuted
         }
@@ -82,7 +83,9 @@ enum StatusTint {
         switch estado {
         case Domain.EstadoTrabajo.pendientePago: Theme.Color.warning
         case Domain.EstadoTrabajo.enProceso: Theme.Color.primary
+        case Domain.EstadoTrabajo.pagoEfectivoPendiente: Theme.Color.warning
         case Domain.EstadoTrabajo.finalizado: Theme.Color.success
+        case Domain.EstadoTrabajo.canceladoDisputa: Theme.Color.danger
         default: Theme.Color.textMuted
         }
     }
@@ -98,9 +101,13 @@ enum StatusTint {
 
     static func payment(_ estado: String) -> Color {
         switch estado {
-        case Domain.EstadoPago.fondosRetenidos: Theme.Color.primary
-        case Domain.EstadoPago.liberado: Theme.Color.success
-        case Domain.EstadoPago.pendientePago: Theme.Color.warning
+        case Domain.EstadoPago.fondosRetenidos, Domain.EstadoPago.pagoRegistrado,
+             Domain.EstadoPago.pagoEnVerificacion:
+            Theme.Color.primary
+        case Domain.EstadoPago.pagoLiberado, Domain.EstadoPago.pagoExternoConfirmado:
+            Theme.Color.success
+        case Domain.EstadoPago.pendientePago, Domain.EstadoPago.pagoExternoPendiente:
+            Theme.Color.warning
         case Domain.EstadoPago.enDisputa: Theme.Color.warning
         case Domain.EstadoPago.pagoFallido, Domain.EstadoPago.pagoCancelado,
              Domain.EstadoPago.pagoExpirado, Domain.EstadoPago.pagoRevocado:
@@ -245,7 +252,7 @@ struct LabeledField<Content: View>: View {
             } else if let hint {
                 Text(hint)
                     .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Color.textSoft)
+                    .foregroundStyle(Theme.Color.textMuted)
             }
         }
     }

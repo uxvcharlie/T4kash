@@ -221,7 +221,7 @@ final class PostCommentsViewModel {
                 }
             )
         } catch {
-            state = .failed(ErrorPresenter.message(for: error))
+            if let message = state.fail(with: error) { actionError = message }
         }
     }
 

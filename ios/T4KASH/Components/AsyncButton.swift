@@ -4,6 +4,9 @@ import SwiftUI
 ///
 /// Evita el doble envío en acciones sensibles (postular, aceptar, pagar) sin
 /// que cada pantalla tenga que llevar su propio indicador.
+///
+/// El indicador hereda el tinte: cada `ButtonStyle` pone el de su texto, y sin
+/// estilo propio queda el color de la app. Así se ve también sobre fondo claro.
 struct AsyncButton<Label: View>: View {
     private let role: ButtonRole?
     private let action: () async -> Void
@@ -33,7 +36,7 @@ struct AsyncButton<Label: View>: View {
             ZStack {
                 label().opacity(isRunning ? 0 : 1)
                 if isRunning {
-                    ProgressView().tint(.white)
+                    ProgressView()
                 }
             }
         }

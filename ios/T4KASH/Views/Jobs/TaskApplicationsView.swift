@@ -66,12 +66,12 @@ struct TaskApplicationsView: View {
         .task { await load() }
         .sheet(item: $applicationToAccept) { application in
             AcceptApplicationSheet(
-                application: application,
+                montoAcordado: application.precioPropuesto ?? task.presupuesto,
                 allowsCash: allowsCash
             ) { metodo in
                 await accept(application, metodo: metodo)
             }
-            .presentationDetents([.medium])
+            .presentationDetents([.large])
         }
     }
 
@@ -87,7 +87,7 @@ struct TaskApplicationsView: View {
                 return (lhs.fechaPostulacion ?? .distantPast) > (rhs.fechaPostulacion ?? .distantPast)
             })
         } catch {
-            state = .failed(ErrorPresenter.message(for: error))
+            if let message = state.fail(with: error) { actionError = message }
         }
     }
 
@@ -194,7 +194,7 @@ struct ApplicationCard: View {
                 Spacer(minLength: 0)
                 Text(DisplayFormatter.relative(application.fechaPostulacion))
                     .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Color.textSoft)
+                    .foregroundStyle(Theme.Color.textMuted)
             }
 
             if canDecide {
@@ -232,9 +232,10 @@ struct ApplicationCard: View {
     }
 }
 
-/// Elección del método de pago al aceptar una postulación.
+/// Elección del método de pago al aceptar una postulación, con lo que va a
+/// costar antes de comprometerse.
 struct AcceptApplicationSheet: View {
-    let application: Application
+    let montoAcordado: Decimal
     let allowsCash: Bool
     let onConfirm: (Domain.MetodoPago) async -> Void
 
@@ -243,57 +244,59 @@ struct AcceptApplicationSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                Text("Elige cómo se pagará este trabajo")
-                    .font(Theme.Font.headline)
-                    .foregroundStyle(Theme.Color.text)
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                    Text("Elige cómo se pagará este trabajo")
+                        .font(Theme.Font.headline)
+                        .foregroundStyle(Theme.Color.text)
 
-                ForEach(Domain.MetodoPago.allCases) { option in
-                    let disabled = option == .efectivo && !allowsCash
+                    ForEach(Domain.MetodoPago.allCases) { option in
+                        let disabled = option == .efectivo && !allowsCash
 
-                    Button {
-                        guard !disabled else { return }
-                        metodo = option
-                    } label: {
-                        HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-                            Image(systemName: metodo == option
-                                  ? "largecircle.fill.circle"
-                                  : "circle")
-                                .foregroundStyle(disabled ? Theme.Color.textSoft : Theme.Color.primary)
+                        Button {
+                            guard !disabled else { return }
+                            metodo = option
+                        } label: {
+                            HStack(alignment: .top, spacing: Theme.Spacing.sm) {
+                                Image(systemName: metodo == option
+                                      ? "largecircle.fill.circle"
+                                      : "circle")
+                                    .foregroundStyle(disabled ? Theme.Color.textSoft : Theme.Color.primary)
 
-                            VStack(alignment: .leading, spacing: 4) {
-                                Label(option.label, systemImage: option.icon)
-                                    .font(Theme.Font.headline)
-                                    .foregroundStyle(disabled ? Theme.Color.textSoft : Theme.Color.text)
-                                Text(disabled
-                                     ? "No disponible: el efectivo solo aplica a tareas presenciales o rápidas."
-                                     : option.detail)
-                                    .font(Theme.Font.caption)
-                                    .foregroundStyle(Theme.Color.textMuted)
-                                    .multilineTextAlignment(.leading)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Label(option.label, systemImage: option.icon)
+                                        .font(Theme.Font.headline)
+                                        .foregroundStyle(disabled ? Theme.Color.textSoft : Theme.Color.text)
+                                    Text(disabled
+                                         ? "No disponible: el efectivo solo aplica a tareas presenciales o rápidas."
+                                         : option.detail)
+                                        .font(Theme.Font.caption)
+                                        .foregroundStyle(Theme.Color.textMuted)
+                                        .multilineTextAlignment(.leading)
+                                }
+                                Spacer(minLength: 0)
                             }
-                            Spacer(minLength: 0)
+                            .padding(Theme.Spacing.sm)
+                            .background(
+                                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
+                                    .fill(metodo == option
+                                          ? Theme.Color.primaryContainer
+                                          : Theme.Color.surfaceVariant)
+                            )
                         }
-                        .padding(Theme.Spacing.sm)
-                        .background(
-                            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                                .fill(metodo == option
-                                      ? Theme.Color.primaryContainer
-                                      : Theme.Color.surfaceVariant)
-                        )
+                        .buttonStyle(.plain)
+                        .disabled(disabled)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(disabled)
-                }
 
-                Spacer()
+                    quoteCard
 
-                AsyncButton { await onConfirm(metodo) } label: {
-                    Text("Aceptar postulación")
+                    AsyncButton { await onConfirm(metodo) } label: {
+                        Text("Aceptar postulación")
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
                 }
-                .buttonStyle(PrimaryButtonStyle())
+                .padding(Theme.Spacing.md)
             }
-            .padding(Theme.Spacing.md)
             .screenBackground()
             .navigationTitle("Aceptar")
             .navigationBarTitleDisplayMode(.inline)
@@ -306,5 +309,45 @@ struct AcceptApplicationSheet: View {
                 if !allowsCash { metodo = .pagadito }
             }
         }
+    }
+
+    private var quoteCard: some View {
+        let quote = PaymentQuote(monto: montoAcordado, metodo: metodo)
+
+        return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            DetailRow(
+                label: "Precio acordado",
+                value: DisplayFormatter.money(quote.montoAcordado),
+                icon: "tag"
+            )
+            if quote.comisionCliente > 0 {
+                DetailRow(
+                    label: "Comisión de T4KASH (\(Domain.Comision.porcentajeCliente) %)",
+                    value: DisplayFormatter.money(quote.comisionCliente),
+                    icon: "percent"
+                )
+            }
+            DetailRow(
+                label: metodo == .efectivo ? "Total a pagar" : "Total estimado a pagar",
+                value: DisplayFormatter.money(quote.totalCliente),
+                icon: "creditcard",
+                valueColor: Theme.Color.primaryDark
+            )
+
+            Divider().overlay(Theme.Color.border)
+
+            DetailRow(
+                label: "El estudiante recibe",
+                value: DisplayFormatter.money(quote.recibeEstudiante),
+                icon: "person.badge.key"
+            )
+
+            Text(metodo == .efectivo
+                 ? "Sin comisión: le pagás en persona al estudiante cuando entregue el trabajo."
+                 : "El monto definitivo lo vas a ver en el trabajo, antes de pagar.")
+                .font(Theme.Font.caption)
+                .foregroundStyle(Theme.Color.textMuted)
+        }
+        .cardSurface(padding: Theme.Spacing.sm)
     }
 }

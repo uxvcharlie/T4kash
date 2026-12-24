@@ -10,6 +10,8 @@ final class ConversationsViewModel {
     init(repository: CommunicationRepository) { self.repository = repository }
 
     private(set) var state: LoadState<[Conversation]> = .idle
+    /// Falla al refrescar cuando ya había conversaciones en pantalla.
+    var actionError: String?
 
     var totalUnread: Int {
         (state.value ?? []).reduce(0) { $0 + $1.mensajesNoLeidos }
@@ -25,7 +27,7 @@ final class ConversationsViewModel {
                 }
             )
         } catch {
-            state = .failed(ErrorPresenter.message(for: error))
+            if let message = state.fail(with: error) { actionError = message }
         }
     }
 
@@ -77,7 +79,7 @@ final class ConversationViewModel {
             state = .loaded(sorted(loaded))
             await markRead()
         } catch {
-            state = .failed(ErrorPresenter.message(for: error))
+            if let message = state.fail(with: error) { errorMessage = message }
         }
     }
 

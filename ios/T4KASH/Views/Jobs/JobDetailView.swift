@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Detalle de un trabajo asignado: pago, entregas, revisiones y adjuntos.
+/// Detalle de un trabajo asignado: pago, entregas, revisiones, adjuntos y calificaciones.
 struct JobDetailView: View {
     let job: Job
     let task: TaskItem?
@@ -11,6 +11,7 @@ struct JobDetailView: View {
     @State private var viewModel: JobDetailViewModel?
     @State private var showDeliveryComposer = false
     @State private var showDisputeSheet = false
+    @State private var showRatingSheet = false
     @State private var deliveryForChanges: Delivery?
     @State private var confirmApprove: Delivery?
 
@@ -59,6 +60,10 @@ struct JobDetailView: View {
                 }
 
                 deliveriesSection(viewModel: viewModel)
+
+                if viewModel.job.finalizado {
+                    ratingSection(viewModel: viewModel)
+                }
 
                 if !viewModel.attachments.isEmpty {
                     VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
@@ -117,8 +122,7 @@ struct JobDetailView: View {
                 confirmApprove = nil
             }
         } message: {
-            Text("Al aprobar, el monto retenido pasa al balance disponible del estudiante. "
-                 + "Esta acción no se puede deshacer.")
+            Text(viewModel.approveMessage)
         }
     }
 
@@ -201,33 +205,19 @@ struct JobDetailView: View {
 
             Divider().overlay(Theme.Color.border)
 
-            DetailRow(
-                label: viewModel.isStudent ? "Recibirás" : "Monto al estudiante",
-                value: DisplayFormatter.money(
-                    payment.montoEstudiante,
-                    currencyCode: payment.monedaCobro
-                ),
-                icon: "person.badge.key"
-            )
-
-            if let comision = payment.comisionPlataforma, comision > 0 {
+            ForEach(payment.desglose(paraCliente: !viewModel.isStudent)) { line in
                 DetailRow(
-                    label: "Comisión de plataforma",
-                    value: DisplayFormatter.money(comision, currencyCode: payment.monedaCobro),
-                    icon: "percent"
+                    label: line.label,
+                    value: DisplayFormatter.money(line.monto, currencyCode: payment.monedaCobro),
+                    icon: line.icon,
+                    valueColor: line.esTotal ? Theme.Color.primaryDark : Theme.Color.text
                 )
             }
 
-            if viewModel.isClient {
-                DetailRow(
-                    label: "Total a pagar",
-                    value: DisplayFormatter.money(
-                        payment.montoTotalCliente,
-                        currencyCode: payment.monedaCobro
-                    ),
-                    icon: "creditcard",
-                    valueColor: Theme.Color.primaryDark
-                )
+            if payment.esEfectivo {
+                Text("Sin comisión: pago presencial en efectivo.")
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Color.textMuted)
             }
 
             if let expira = payment.fechaExpiracion,
@@ -255,23 +245,22 @@ struct JobDetailView: View {
 
                 Text("Se abrirá Pagadito en una ventana segura. Al volver actualizamos el estado.")
                     .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Color.textSoft)
+                    .foregroundStyle(Theme.Color.textMuted)
                     .multilineTextAlignment(.center)
             }
 
             if viewModel.canConfirmCash {
                 AsyncButton { await viewModel.confirmCashReceipt() } label: {
-                    Label(
-                        viewModel.isClient ? "Confirmé la entrega del efectivo" : "Recibí el efectivo",
-                        systemImage: "banknote"
-                    )
+                    Label("Confirmar que recibí el efectivo", systemImage: "banknote")
                 }
-                .buttonStyle(SecondaryButtonStyle())
+                .buttonStyle(PrimaryButtonStyle())
+            }
 
-                Text("Ambas partes deben confirmar para dar el pago por recibido.")
+            if let notice = viewModel.cashNotice {
+                Text(notice)
                     .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Color.textSoft)
-                    .multilineTextAlignment(.center)
+                    .foregroundStyle(Theme.Color.textMuted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             HStack(spacing: Theme.Spacing.sm) {
@@ -325,6 +314,7 @@ struct JobDetailView: View {
                             attachmentRepository: dependencies.attachments,
                             canReview: viewModel.canReviewDelivery && delivery.id == viewModel.latestDelivery?.id,
                             canAttach: viewModel.isStudent && !delivery.aprobada,
+                            canComment: viewModel.canCommentDeliveries,
                             onApprove: { confirmApprove = delivery },
                             onRequestChanges: { deliveryForChanges = delivery },
                             onComment: { texto in
@@ -345,9 +335,55 @@ struct JobDetailView: View {
                 Button("Registrar entrega") { showDeliveryComposer = true }
                     .buttonStyle(PrimaryButtonStyle())
                     .padding(.top, Theme.Spacing.xs)
+            } else if let notice = viewModel.deliveryNotice {
+                Label(notice, systemImage: "hourglass")
+                    .font(Theme.Font.footnote)
+                    .foregroundStyle(Theme.Color.textMuted)
+                    .padding(.top, Theme.Spacing.xs)
             }
         }
         .cardSurface()
+    }
+
+    private func ratingSection(viewModel: JobDetailViewModel) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            SectionHeader("Calificaciones")
+
+            switch viewModel.ratings {
+            case .idle, .loading:
+                ProgressView().tint(Theme.Color.primary).frame(maxWidth: .infinity)
+
+            case let .failed(message):
+                InlineErrorBanner(message: message)
+                AsyncButton { await viewModel.loadRatings() } label: {
+                    Text("Reintentar")
+                }
+                .buttonStyle(SecondaryButtonStyle())
+
+            case .loaded:
+                if let mine = viewModel.myRating {
+                    RatingSummary(title: "Ya calificaste este trabajo.", rating: mine)
+                } else if viewModel.canRate {
+                    Text("El trabajo finalizó. Contale a la comunidad cómo fue tu experiencia.")
+                        .font(Theme.Font.subheadline)
+                        .foregroundStyle(Theme.Color.textMuted)
+                    Button("Calificar") { showRatingSheet = true }
+                        .buttonStyle(PrimaryButtonStyle())
+                }
+
+                if let received = viewModel.receivedRating {
+                    RatingSummary(title: "Te calificaron", rating: received)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardSurface()
+        .sheet(isPresented: $showRatingSheet) {
+            RatingSheet { puntuacion, comentario in
+                await viewModel.submitRating(puntuacion: puntuacion, comentario: comentario)
+            }
+            .presentationDetents([.medium, .large])
+        }
     }
 }
 
@@ -357,6 +393,7 @@ struct DeliveryRow: View {
     let attachmentRepository: AttachmentRepository
     let canReview: Bool
     let canAttach: Bool
+    let canComment: Bool
     let onApprove: () -> Void
     let onRequestChanges: () -> Void
     let onComment: (String) async -> Bool
@@ -375,7 +412,7 @@ struct DeliveryRow: View {
                 Spacer(minLength: 0)
                 Text(DisplayFormatter.dateTime(delivery.fechaEntrega))
                     .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Color.textSoft)
+                    .foregroundStyle(Theme.Color.textMuted)
             }
 
             Text(delivery.descripcionEntrega)
@@ -423,31 +460,13 @@ struct DeliveryRow: View {
                             .foregroundStyle(Theme.Color.text)
                         Text(DisplayFormatter.relative(entrada.fechaComentario))
                             .font(Theme.Font.caption)
-                            .foregroundStyle(Theme.Color.textSoft)
+                            .foregroundStyle(Theme.Color.textMuted)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
 
-            HStack(spacing: Theme.Spacing.xs) {
-                TextField("Escribe un comentario", text: $comentario, axis: .vertical)
-                    .font(Theme.Font.caption)
-                    .lineLimit(1...3)
-                    .padding(Theme.Spacing.xs)
-                    .background(
-                        RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
-                            .fill(Theme.Color.surface)
-                    )
-
-                AsyncButton {
-                    guard !comentario.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-                    if await onComment(comentario) { comentario = "" }
-                } label: {
-                    Image(systemName: "paperplane.fill")
-                        .foregroundStyle(Theme.Color.primary)
-                }
-                .disabled(comentario.trimmingCharacters(in: .whitespaces).count < 2)
-            }
+            if canComment { commentField }
 
             if canReview {
                 Divider().overlay(Theme.Color.border)
@@ -475,10 +494,33 @@ struct DeliveryRow: View {
         .task { await loadAttachments() }
     }
 
+    private var commentField: some View {
+        HStack(spacing: Theme.Spacing.xs) {
+            TextField("Escribe un comentario", text: $comentario, axis: .vertical)
+                .font(Theme.Font.caption)
+                .lineLimit(1...3)
+                .padding(Theme.Spacing.xs)
+                .background(
+                    RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
+                        .fill(Theme.Color.surface)
+                )
+
+            AsyncButton {
+                guard !comentario.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+                if await onComment(comentario) { comentario = "" }
+            } label: {
+                Image(systemName: "paperplane.fill")
+                    .foregroundStyle(Theme.Color.primary)
+            }
+            .disabled(comentario.trimmingCharacters(in: .whitespaces).count < 2)
+            .accessibilityLabel("Enviar comentario")
+        }
+    }
+
     private func loadAttachments() async {
         attachments = (try? await attachmentRepository.deliveryAttachments(
             deliveryId: delivery.idEntrega
-        )) ?? []
+        )) ?? attachments
     }
 }
 
@@ -516,7 +558,7 @@ struct DeliveryComposerSheet: View {
 
                 Text("\(descripcion.count)/1000 · mínimo 10 caracteres")
                     .font(Theme.Font.caption)
-                    .foregroundStyle(isValid ? Theme.Color.textSoft : Theme.Color.warning)
+                    .foregroundStyle(isValid ? Theme.Color.textMuted : Theme.Color.warning)
 
                 Spacer()
 
@@ -575,7 +617,7 @@ struct RequestChangesSheet: View {
 
                 Text("\(observacion.count)/700 · mínimo 10 caracteres")
                     .font(Theme.Font.caption)
-                    .foregroundStyle(isValid ? Theme.Color.textSoft : Theme.Color.warning)
+                    .foregroundStyle(isValid ? Theme.Color.textMuted : Theme.Color.warning)
 
                 Spacer()
 

@@ -39,6 +39,12 @@ final class TaskDetailViewModel {
     /// El dueño de la tarea gestiona postulaciones; el resto puede postular.
     var isOwner: Bool { task?.idCliente == currentUserId }
 
+    /// El backend solo envía la ubicación exacta al dueño y al estudiante
+    /// asignado; al resto le redondea las coordenadas (`TaskLocationPolicy`).
+    var canSeeExactLocation: Bool {
+        isOwner || myApplication?.estadoPostulacion == Domain.EstadoPostulacion.aceptada
+    }
+
     var canApply: Bool {
         guard let task, !isOwner else { return false }
         guard task.estaPublicada, !task.esTareaRapida else { return false }
@@ -66,12 +72,15 @@ final class TaskDetailViewModel {
             state = .loaded(loadedTask)
 
             // Los complementos no deben tumbar la pantalla si fallan por permisos.
-            attachments = (try? await attachmentsRequest) ?? []
-            categories = (try? await categoriesRequest) ?? []
-            myApplication = (try? await applicationsRequest)?
-                .first { $0.idTarea == taskId }
+            // Si fallan al refrescar, se conserva lo que ya se había cargado.
+            attachments = (try? await attachmentsRequest) ?? attachments
+            categories = (try? await categoriesRequest) ?? categories
+            let applications = try? await applicationsRequest
+            if let applications {
+                myApplication = applications.first { $0.idTarea == taskId }
+            }
         } catch {
-            state = .failed(ErrorPresenter.message(for: error))
+            if let message = state.fail(with: error) { actionError = message }
         }
     }
 

@@ -114,6 +114,21 @@ final class AuthViewModelTests: XCTestCase {
         )
     }
 
+    /// Quien cerró la app antes de activar la cuenta puede volver con su código.
+    func testResumesEmailVerificationWithTheTypedEmail() {
+        let (viewModel, _) = makeViewModel()
+        viewModel.errorMessage = "Error anterior"
+        viewModel.challengeExpiresAt = Date()
+
+        viewModel.resumeEmailVerification(correo: " Ana@uam.edu.ni ")
+        XCTAssertEqual(viewModel.pendingEmail, "ana@uam.edu.ni")
+        XCTAssertNil(viewModel.challengeExpiresAt)
+        XCTAssertNil(viewModel.errorMessage)
+
+        viewModel.resumeEmailVerification(correo: "sin-arroba")
+        XCTAssertEqual(viewModel.pendingEmail, "")
+    }
+
     func testDetectsUniversityFromEmailAndLoadsCareers() async {
         var callCount = 0
         MockURLProtocol.handler = { request in
@@ -306,6 +321,18 @@ final class MarketplaceViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.state.errorMessage, "Error interno")
     }
 
+    func testFailedReloadKeepsTheLoadedTasks() async {
+        stubMarketplace()
+        let viewModel = makeViewModel()
+        await viewModel.load()
+
+        TestFixtures.respond(status: 500, json: #"{"detail":"Error interno"}"#)
+        await viewModel.reload()
+
+        XCTAssertEqual(viewModel.state.value?.count, 3)
+        XCTAssertEqual(viewModel.actionError, "Error interno")
+    }
+
     func testApplyUpdatedInsertsNewTaskAtTop() async {
         stubMarketplace()
         let viewModel = makeViewModel()
@@ -351,6 +378,25 @@ final class LoadStateTests: XCTestCase {
     func testErrorMessageIsOnlyExposedInFailure() {
         XCTAssertEqual(LoadState<[Int]>.failed("boom").errorMessage, "boom")
         XCTAssertNil(LoadState<[Int]>.loaded([]).errorMessage)
+    }
+
+    func testFailureKeepsLoadedContentAndReturnsTheMessage() {
+        var state = LoadState<[Int]>.loaded([1])
+        XCTAssertEqual(state.fail(with: APIError.conflict("Ya existe.")), "Ya existe.")
+        XCTAssertEqual(state, .loaded([1]))
+    }
+
+    func testFailureWithoutContentBecomesErrorState() {
+        var state = LoadState<[Int]>.loading
+        XCTAssertNil(state.fail(with: APIError.conflict("Ya existe.")))
+        XCTAssertEqual(state, .failed("Ya existe."))
+    }
+
+    /// Salir de la pantalla cancela la carga: no es una falla que avisar.
+    func testCancellationIsSilentWhenThereIsContent() {
+        var state = LoadState<[Int]>.loaded([1])
+        XCTAssertNil(state.fail(with: APIError.cancelled))
+        XCTAssertEqual(state, .loaded([1]))
     }
 
     func testPresenterUsesAPIErrorDescription() {

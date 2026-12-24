@@ -45,6 +45,10 @@ struct ConversationsView: View {
             } else {
                 ScrollView {
                     LazyVStack(spacing: Theme.Spacing.xs) {
+                        if let error = viewModel.actionError {
+                            InlineErrorBanner(message: error) { viewModel.actionError = nil }
+                        }
+
                         ForEach(conversations) { conversation in
                             NavigationLink {
                                 ConversationView(conversation: conversation)
@@ -78,7 +82,7 @@ struct ConversationRow: View {
                     Spacer(minLength: Theme.Spacing.xs)
                     Text(DisplayFormatter.relative(conversation.fechaUltimoMensaje))
                         .font(Theme.Font.caption)
-                        .foregroundStyle(Theme.Color.textSoft)
+                        .foregroundStyle(Theme.Color.textMuted)
                 }
 
                 Text(conversation.tituloVisible)

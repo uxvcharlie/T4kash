@@ -56,6 +56,12 @@ struct ProfileView: View {
 
                 identityCard(viewModel: viewModel, user: user)
                 statsCard(viewModel: viewModel)
+                if let profile = viewModel.profile {
+                    ReputationCard(
+                        profile: profile,
+                        emptyMessage: "Todavía no tenés calificaciones."
+                    )
+                }
                 shortcutsCard(user: user)
                 verificationCard(viewModel: viewModel)
             }
@@ -101,7 +107,7 @@ struct ProfileView: View {
             if let carrera = user.nombreCarrera {
                 Text(carrera)
                     .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Color.textSoft)
+                    .foregroundStyle(Theme.Color.textMuted)
             }
 
             if user.esAdministrador || user.esEvaluador {
@@ -335,7 +341,7 @@ struct UsernameEditorSheet: View {
                 Text("Tu nombre de usuario es público: aparece en tus publicaciones, "
                      + "postulaciones y conversaciones. Solo puedes cambiarlo cada 30 días.")
                     .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Color.textSoft)
+                    .foregroundStyle(Theme.Color.textMuted)
 
                 Spacer()
 

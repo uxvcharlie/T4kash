@@ -24,6 +24,19 @@ enum LoadState<Value: Equatable>: Equatable {
         if case let .failed(message) = self { return message }
         return nil
     }
+
+    /// Registra una carga fallida. Si ya había contenido lo conserva y devuelve
+    /// el mensaje, para mostrarlo aparte; si no, el estado pasa a error.
+    mutating func fail(with error: Error) -> String? {
+        let message = ErrorPresenter.message(for: error)
+        guard value != nil else {
+            self = .failed(message)
+            return nil
+        }
+        // Salir de la pantalla cancela la carga: no hay nada que avisar.
+        if let apiError = error as? APIError, apiError == APIError.cancelled { return nil }
+        return message
+    }
 }
 
 extension LoadState where Value: Collection {
