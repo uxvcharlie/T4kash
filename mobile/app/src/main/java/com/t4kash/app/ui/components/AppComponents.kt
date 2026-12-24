@@ -10,7 +10,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -19,34 +18,32 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.ChatBubble
-import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.School
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -65,23 +62,30 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.t4kash.app.R
 import com.t4kash.app.ui.navigation.Routes
 import com.t4kash.app.ui.theme.T4Background
-import com.t4kash.app.ui.theme.T4BrandDark
 import com.t4kash.app.ui.theme.T4Border
+import com.t4kash.app.ui.theme.T4BrandDark
+import com.t4kash.app.ui.theme.T4KASHTheme
 import com.t4kash.app.ui.theme.T4Mint
 import com.t4kash.app.ui.theme.T4MintDark
 import com.t4kash.app.ui.theme.T4Primary
-import com.t4kash.app.ui.theme.T4PrimaryContainer
+import com.t4kash.app.ui.theme.T4Spacing
 import com.t4kash.app.ui.theme.T4Surface
 import com.t4kash.app.ui.theme.T4SurfaceVariant
-import com.t4kash.app.ui.theme.T4Text
 import com.t4kash.app.ui.theme.T4TextMuted
 
 data class BottomDestination(
@@ -160,6 +164,10 @@ fun T4BrandMark(
     }
 }
 
+/**
+ * Barra superior. El isotipo solo aparece en las pantallas raíz: con [onBack], la flecha
+ * ya ocupa ese lugar y el título necesita el espacio.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun T4TopBar(
@@ -168,7 +176,16 @@ fun T4TopBar(
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
+    // La altura de Material es fija y corta el subtítulo cuando la letra es grande.
+    val textHeight = with(LocalDensity.current) {
+        MaterialTheme.typography.titleLarge.lineHeight.toDp() +
+            MaterialTheme.typography.bodySmall.lineHeight.toDp()
+    }
     TopAppBar(
+        expandedHeight = maxOf(
+            TopAppBarDefaults.TopAppBarExpandedHeight,
+            textHeight + T4Spacing.md
+        ),
         navigationIcon = {
             if (onBack != null) {
                 IconButton(onClick = onBack) {
@@ -184,17 +201,20 @@ fun T4TopBar(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Image(
-                    painter = painterResource(R.drawable.t4kash_logo),
-                    contentDescription = "Isotipo de T4KASH",
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(6.dp)),
-                    contentScale = ContentScale.Crop
-                )
+                if (onBack == null) {
+                    Image(
+                        painter = painterResource(R.drawable.t4kash_logo),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(6.dp)),
+                        contentScale = ContentScale.Crop
+                    )
+                }
                 Column {
                     Text(
                         text = title,
+                        modifier = Modifier.semantics { heading() },
                         color = T4Primary,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -222,72 +242,131 @@ fun T4TopBar(
     )
 }
 
+/**
+ * Barra inferior de las pantallas raíz. [unreadMessages] pone el contador en la pestaña
+ * Chat; con 0 no se muestra.
+ */
 @Composable
 fun T4BottomBar(
     currentRoute: String,
     onNavigate: (String) -> Unit,
-    onReselect: (String) -> Unit = {}
+    onReselect: (String) -> Unit = {},
+    unreadMessages: Long = 0
 ) {
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding(),
+        modifier = Modifier.fillMaxWidth(),
         color = T4Surface,
         shadowElevation = 10.dp
     ) {
+        // El margen del sistema va dentro de la superficie: así el blanco llega hasta el
+        // borde y no queda una franja gris bajo la barra.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(72.dp)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                .windowInsetsPadding(NavigationBarDefaults.windowInsets)
+                .padding(horizontal = T4Spacing.xs, vertical = 6.dp)
+                .selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(T4Spacing.xxs),
             verticalAlignment = Alignment.CenterVertically
         ) {
             T4BottomDestinations.forEach { destination ->
-                val selected = currentRoute == destination.route
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable {
-                            if (selected) {
-                                onReselect(destination.route)
-                            } else {
-                                onNavigate(destination.route)
-                            }
+                BottomBarItem(
+                    destination = destination,
+                    selected = currentRoute == destination.route,
+                    unreadCount = if (destination.route == Routes.CHAT) unreadMessages else 0,
+                    onClick = {
+                        if (currentRoute == destination.route) {
+                            onReselect(destination.route)
+                        } else {
+                            onNavigate(destination.route)
                         }
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(22.dp)
-                            .height(3.dp)
-                            .clip(CircleShape)
-                            .background(if (selected) T4Primary else Color.Transparent)
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Icon(
-                        imageVector = destination.icon,
-                        contentDescription = destination.label,
-                        tint = if (selected) T4Primary else T4TextMuted,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = destination.label,
-                        color = if (selected) T4Primary else T4TextMuted,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }
 }
+
+@Composable
+private fun BottomBarItem(
+    destination: BottomDestination,
+    selected: Boolean,
+    unreadCount: Long,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val color = if (selected) T4Primary else T4TextMuted
+    val labelStyle = MaterialTheme.typography.labelSmall
+    Column(
+        modifier = modifier
+            .clip(MaterialTheme.shapes.small)
+            .selectable(
+                selected = selected,
+                role = Role.Tab,
+                onClick = onClick
+            )
+            .heightIn(min = 60.dp)
+            .padding(T4Spacing.xxs),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .width(22.dp)
+                .height(3.dp)
+                .clip(CircleShape)
+                .background(if (selected) T4Primary else Color.Transparent)
+        )
+        Spacer(modifier = Modifier.height(T4Spacing.xxs))
+        BadgedBox(
+            badge = {
+                if (unreadCount > 0) {
+                    Badge(
+                        modifier = Modifier.clearAndSetSemantics {
+                            contentDescription = unreadBadgeDescription(unreadCount)
+                        }
+                    ) {
+                        Text(unreadBadgeText(unreadCount))
+                    }
+                }
+            }
+        ) {
+            // Sin descripción: la etiqueta de abajo ya nombra la pestaña.
+            Icon(
+                imageVector = destination.icon,
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        // Con letra grande la etiqueta se achica lo justo para entrar en su quinta parte
+        // del ancho, en vez de cortarse.
+        Text(
+            text = destination.label,
+            color = color,
+            autoSize = TextAutoSize.StepBased(
+                minFontSize = 8.sp,
+                maxFontSize = labelStyle.fontSize,
+                stepSize = 0.5.sp
+            ),
+            style = labelStyle,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+internal fun unreadBadgeText(count: Long): String {
+    return if (count > MAX_BADGE_COUNT) "$MAX_BADGE_COUNT+" else count.toString()
+}
+
+internal fun unreadBadgeDescription(count: Long): String {
+    return if (count == 1L) "1 mensaje sin leer" else "$count mensajes sin leer"
+}
+
+private const val MAX_BADGE_COUNT = 99L
 
 @Composable
 fun T4LightPatternHeader(
@@ -596,103 +675,35 @@ fun StatusChip(
 }
 
 @Composable
-fun ConnectionErrorState(
-    message: String,
-    onRetry: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = T4Surface),
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, T4Border)
-    ) {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Warning,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(34.dp)
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = "No se pudo cargar la informacion",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                color = T4Text
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center,
-                color = T4TextMuted
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Button(onClick = onRetry) {
-                Icon(
-                    imageVector = Icons.Filled.Refresh,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.size(8.dp))
-                Text("Reintentar")
-            }
-        }
-    }
-}
-
-@Composable
-fun EmptyState(
-    title: String,
-    message: String,
-    modifier: Modifier = Modifier,
-    action: (@Composable () -> Unit)? = null
-) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = T4Surface),
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, T4Border)
-    ) {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Icon(
-                imageVector = Icons.Filled.ErrorOutline,
-                contentDescription = null,
-                tint = T4Primary,
-                modifier = Modifier.size(34.dp)
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                color = T4Text
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center,
-                color = T4TextMuted
-            )
-            if (action != null) {
-                Spacer(modifier = Modifier.height(16.dp))
-                action()
-            }
-        }
-    }
-}
-
-@Composable
 fun ScreenPadding(content: @Composable (PaddingValues) -> Unit) {
     content(PaddingValues(horizontal = 16.dp, vertical = 16.dp))
+}
+
+@Preview(showBackground = true)
+@Preview(name = "Letra grande", fontScale = 2f, showBackground = true)
+@Composable
+private fun BottomBarPreview() {
+    T4KASHTheme {
+        T4BottomBar(
+            currentRoute = Routes.MARKETPLACE,
+            onNavigate = {},
+            unreadMessages = 3
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Preview(name = "Letra grande", fontScale = 2f, showBackground = true)
+@Composable
+private fun TopBarPreview() {
+    T4KASHTheme {
+        Column {
+            T4TopBar(title = "Chat", subtitle = "Conversaciones")
+            T4TopBar(
+                title = "Billetera",
+                subtitle = "Pagos protegidos y actividad",
+                onBack = {}
+            )
+        }
+    }
 }

@@ -1,5 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
 
-    <style name="Theme.T4KASH" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.T4KASH" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/t4_background</item>
+        <!-- Los selectores nativos de fecha y hora toman estos colores. -->
+        <item name="android:colorPrimary">@color/t4_primary</item>
+        <item name="android:colorPrimaryDark">@color/t4_primary_dark</item>
+        <item name="android:colorAccent">@color/t4_primary</item>
+        <!-- La app solo existe en claro: íconos oscuros aunque el teléfono esté en oscuro. -->
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
+        <item name="android:forceDarkAllowed" tools:targetApi="29">false</item>
+    </style>
 </resources>
