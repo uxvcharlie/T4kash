@@ -30,7 +30,7 @@ public class ReembolsoPago {
     @JdbcTypeCode(SqlTypes.CHAR)
     @Column(name = "moneda", nullable = false, length = 3, columnDefinition = "char(3)")
     private String moneda;
-    @Column(name = "motivo", nullable = false, length = 500)
+    @Column(name = "motivo", nullable = false, length = 1000)
     private String motivo;
     @Column(name = "estado_reembolso", nullable = false, length = 30)
     private String estadoReembolso;

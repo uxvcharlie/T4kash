@@ -92,9 +92,19 @@ class ApiPostgresqlIntegrationTest {
                 "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
                 String.class
         );
-        assertThat(appliedVersions).containsExactly("1", "2", "3");
+        assertThat(appliedVersions).containsExactly("1", "2", "3", "4");
 
-        assertThat(tableCount).isEqualTo(54);
+        assertThat(tableCount).isEqualTo(55);
+        assertThat(jdbcTemplate.queryForList(
+                """
+                SELECT relname FROM pg_class
+                WHERE relnamespace = 'public'::regnamespace
+                  AND relkind = 'r'
+                  AND NOT relrowsecurity
+                  AND relname <> 'flyway_schema_history'
+                """,
+                String.class
+        )).as("Tablas sin RLS").isEmpty();
         mockMvc.perform(get("/api/health"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"));

@@ -10,6 +10,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -18,7 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Reproduce el primer arranque con Flyway contra una base como la de
  * produccion: ya tiene el esquema previo (V1) y no tiene historial de Flyway.
- * Flyway debe marcar la linea base sin ejecutarla, aplicar V2 y dejar que
+ * Flyway debe marcar la linea base sin ejecutarla, aplicar las migraciones que siguen y dejar que
  * Hibernate valide las entidades.
  */
 @SpringBootTest
@@ -30,7 +31,10 @@ class FlywayBaselineIntegrationTest {
                     .withDatabaseName("t4kash")
                     .withUsername("t4kash")
                     .withPassword("t4kash")
-                    .withInitScript("db/migration/V1__linea_base.sql");
+                    .withInitScripts(
+                            "db/migration/V1__linea_base.sql",
+                            "db/datos_previos_a_flyway.sql"
+                    );
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry registry) {
@@ -49,7 +53,7 @@ class FlywayBaselineIntegrationTest {
                 "SELECT version, type, success FROM flyway_schema_history ORDER BY installed_rank"
         );
 
-        assertThat(history).extracting(row -> row.get("version")).containsExactly("1", "2", "3");
+        assertThat(history).extracting(row -> row.get("version")).containsExactly("1", "2", "3", "4");
         assertThat(history.get(0).get("type")).isEqualTo("BASELINE");
         assertThat(history.subList(1, history.size()))
                 .allMatch(row -> "SQL".equals(row.get("type")));
@@ -64,5 +68,24 @@ class FlywayBaselineIntegrationTest {
                 Integer.class
         );
         assertThat(splitColumns).isEqualTo(2);
+    }
+
+    @Test
+    void keepsPreviousCheckoutsTraceableAndFixesThePriceOfPendingApplications() {
+        assertThat(jdbcTemplate.queryForList(
+                "SELECT id_pago, referencia_comercio, referencia_proveedor FROM intentos_pago"
+        )).singleElement().satisfies(attempt -> assertThat(attempt)
+                .containsEntry("id_pago", 831)
+                .containsEntry("referencia_comercio", "T4KASH-PREVIO-1")
+                .containsEntry("referencia_proveedor", "token-previo"));
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT precio_propuesto FROM postulaciones WHERE id_postulacion = 842",
+                BigDecimal.class
+        )).isEqualByComparingTo("250");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT precio_propuesto FROM postulaciones WHERE id_postulacion = 841",
+                BigDecimal.class
+        )).isNull();
     }
 }

@@ -1,5 +1,6 @@
 package com.t4kash.api.marketplace.service;
 
+import com.t4kash.api.config.ExternalHttpTimeouts;
 import com.t4kash.api.exception.StorageOperationException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpMethod;
@@ -7,11 +8,13 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.util.UriUtils;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -19,6 +22,9 @@ import java.util.stream.Stream;
 
 @Service
 public class SupabaseStorageClient implements ObjectStorage {
+    private static final String STORAGE_UNREACHABLE =
+            "El servicio de archivos no respondió a tiempo. Intentá de nuevo.";
+
     private final String supabaseUrl;
     private final String secretKey;
     private final String bucketName;
@@ -28,12 +34,16 @@ public class SupabaseStorageClient implements ObjectStorage {
             @Value("${app.storage.supabase-url:}") String supabaseUrl,
             @Value("${app.storage.secret-key:}") String secretKey,
             @Value("${app.storage.bucket:t4kash-attachments}") String bucketName,
-            RestClient.Builder restClientBuilder
+            RestClient.Builder restClientBuilder,
+            @Value("${app.http.connect-timeout:5000}") Duration connectTimeout,
+            @Value("${app.storage.read-timeout:30000}") Duration readTimeout
     ) {
         this.supabaseUrl = stripTrailingSlash(supabaseUrl);
         this.secretKey = secretKey.trim();
         this.bucketName = bucketName.trim();
-        this.restClient = restClientBuilder.build();
+        this.restClient = restClientBuilder
+                .requestFactory(ExternalHttpTimeouts.requestFactory(connectTimeout, readTimeout))
+                .build();
     }
 
     @Override
@@ -55,6 +65,8 @@ public class SupabaseStorageClient implements ObjectStorage {
                     .toBodilessEntity();
         } catch (RestClientResponseException ex) {
             throw storageError("No se pudo subir el archivo a Supabase Storage.", ex);
+        } catch (RestClientException ex) {
+            throw new StorageOperationException(STORAGE_UNREACHABLE, ex);
         }
     }
 
@@ -73,6 +85,8 @@ public class SupabaseStorageClient implements ObjectStorage {
             return content;
         } catch (RestClientResponseException ex) {
             throw storageError("No se pudo descargar el archivo de Supabase Storage.", ex);
+        } catch (RestClientException ex) {
+            throw new StorageOperationException(STORAGE_UNREACHABLE, ex);
         }
     }
 

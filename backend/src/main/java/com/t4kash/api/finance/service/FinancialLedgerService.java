@@ -3,6 +3,7 @@ package com.t4kash.api.finance.service;
 import com.t4kash.api.exception.ResourceConflictException;
 import com.t4kash.api.finance.entity.DesembolsoPago;
 import com.t4kash.api.finance.entity.DisputaPago;
+import com.t4kash.api.finance.entity.IntentoPago;
 import com.t4kash.api.finance.entity.Pago;
 import com.t4kash.api.finance.entity.ReembolsoPago;
 import com.t4kash.api.finance.entity.TransaccionPago;
@@ -89,6 +90,29 @@ public class FinancialLedgerService {
             refund.setFechaConfirmacion(now);
             return refundRepository.save(refund);
         });
+    }
+
+    /**
+     * Deja anotado un cobro de mas para devolverselo al cliente. Queda PENDIENTE
+     * porque nadie ha movido ese dinero todavia. Devuelve false si ya estaba anotado.
+     */
+    public boolean registerDuplicateCharge(Pago payment, IntentoPago attempt) {
+        String key = "REFUND:DUPLICATE:" + attempt.getIdIntento();
+        if (refundRepository.findByClaveIdempotencia(key).isPresent()) {
+            return false;
+        }
+        ReembolsoPago refund = new ReembolsoPago();
+        refund.setIdPago(payment.getIdPago());
+        refund.setIdUsuarioSolicita(payment.getIdCliente());
+        refund.setMontoReembolso(money(payment.getMontoTotalCliente()));
+        refund.setMoneda(payment.getMonedaCobro());
+        refund.setMotivo("Cobro repetido del cliente. El pago del trabajo no cambia.");
+        refund.setEstadoReembolso("PENDIENTE");
+        refund.setClaveIdempotencia(key);
+        refund.setReferenciaProveedor(attempt.getReferenciaProveedor());
+        refund.setFechaSolicitud(LocalDateTime.now());
+        refundRepository.save(refund);
+        return true;
     }
 
     public void recordMovement(

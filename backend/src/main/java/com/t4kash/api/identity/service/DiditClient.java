@@ -37,14 +37,16 @@ public class DiditClient {
             @Value("${app.didit.enabled:false}") boolean enabled,
             @Value("${app.didit.api-key:}") String apiKey,
             @Value("${app.didit.workflow-id:}") String workflowId,
-            @Value("${app.public-base-url:http://localhost:8080}") String publicBaseUrl
+            @Value("${app.public-base-url:http://localhost:8080}") String publicBaseUrl,
+            @Value("${app.http.connect-timeout:5000}") Duration connectTimeout,
+            @Value("${app.didit.read-timeout:20000}") Duration readTimeout
     ) {
         HttpClient httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(10))
+                .connectTimeout(connectTimeout)
                 .build();
         JdkClientHttpRequestFactory requestFactory =
                 new JdkClientHttpRequestFactory(httpClient);
-        requestFactory.setReadTimeout(Duration.ofSeconds(20));
+        requestFactory.setReadTimeout(readTimeout);
         this.restClient = RestClient.builder()
                 .baseUrl(apiUrl.replaceAll("/+$", ""))
                 .requestFactory(requestFactory)

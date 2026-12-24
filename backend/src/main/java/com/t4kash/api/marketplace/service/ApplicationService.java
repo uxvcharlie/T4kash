@@ -152,7 +152,13 @@ public class ApplicationService {
         postulacion.setIdTarea(idTarea);
         postulacion.setIdEstudiante(currentUserId);
         postulacion.setMensaje(request.mensaje());
-        postulacion.setPrecioPropuesto(request.precioPropuesto());
+        // Sin precio propio, el estudiante acepta el presupuesto publicado en este momento:
+        // si el cliente lo edita despues, esta postulacion conserva el que vio.
+        postulacion.setPrecioPropuesto(
+                request.precioPropuesto() == null
+                        ? tarea.getPresupuesto()
+                        : request.precioPropuesto()
+        );
         postulacion.setFechaPostulacion(LocalDateTime.now());
         postulacion.setEstadoPostulacion(ESTADO_POSTULACION_PENDIENTE);
         postulacion.setNumeroIntento(attemptNumber);
