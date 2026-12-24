@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -58,19 +59,26 @@ fun NavGraph(
     val session by UserSession.session.collectAsState()
 
     LaunchedEffect(Unit) {
-        authViewModel.validateStoredSession {
-            navController.navigate(Routes.LOGIN) {
-                popUpTo(navController.graph.id) { inclusive = true }
-            }
-        }
+        authViewModel.validateStoredSession()
     }
-    LaunchedEffect(session?.token) {
-        if (session == null) {
-            communicationViewModel.clearSession()
-            networkViewModel.clearSession()
-            identityVerificationViewModel.clearSession()
-        } else {
+    // Único lugar que reacciona al cambio de cuenta: borra los datos de la anterior y, si
+    // no quedó ninguna, lleva a iniciar sesión sin importar cuántas peticiones fallaron.
+    LaunchedEffect(session?.user?.id) {
+        marketplaceViewModel.syncSession()
+        communicationViewModel.syncSession()
+        networkViewModel.syncSession()
+        publicProfileViewModel.syncSession()
+        identityVerificationViewModel.syncSession()
+        if (session != null) {
+            marketplaceViewModel.refresh()
             communicationViewModel.refreshOverview()
+        } else {
+            if (UserSession.consumeExpiration()) {
+                authViewModel.showSessionExpired()
+            }
+            if (requiresSession(navController.currentDestination?.route)) {
+                navController.closePrivateScreens()
+            }
         }
     }
     val onBottomNavigate: (String) -> Unit = { route ->
@@ -257,7 +265,11 @@ fun NavGraph(
                 taskId = taskId,
                 viewModel = marketplaceViewModel,
                 onBack = { navController.popBackStack() },
-                onApply = { navController.navigate(Routes.APPLICATION_SENT) },
+                onApply = {
+                    // Se consume antes de salir: si quedara, volver atrás la abriría otra vez.
+                    marketplaceViewModel.clearApplicationFeedback()
+                    navController.navigate(Routes.applicationSent(taskId))
+                },
                 onOpenMap = { navController.navigate(Routes.opportunityMap(taskId)) },
                 onManageApplications = {
                     navController.navigate(Routes.taskApplications(taskId))
@@ -284,15 +296,7 @@ fun NavGraph(
             )
         }
         composable(Routes.NETWORK) {
-            val currentUser = session?.user
-            if (currentUser == null) {
-                LaunchedEffect(Unit) {
-                    navController.navigate(Routes.LOGIN) {
-                        popUpTo(navController.graph.id) { inclusive = true }
-                    }
-                }
-                return@composable
-            }
+            val currentUser = session?.user ?: return@composable
             NetworkScreen(
                 viewModel = networkViewModel,
                 user = currentUser,
@@ -306,8 +310,8 @@ fun NavGraph(
             PostTaskScreen(
                 viewModel = marketplaceViewModel,
                 onNavigate = onBottomNavigate,
-                onTaskPublished = {
-                    navController.navigate(Routes.OPPORTUNITY_MAP) {
+                onTaskPublished = { taskId ->
+                    navController.navigate(Routes.taskDetails(taskId)) {
                         popUpTo(Routes.POST) { inclusive = true }
                     }
                 }
@@ -347,7 +351,13 @@ fun NavGraph(
         composable(Routes.NOTIFICATIONS) {
             NotificationsScreen(
                 viewModel = communicationViewModel,
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                onOpenNotification = { notification ->
+                    notificationRoute(notification.tipo, notification.idReferencia)
+                        ?.let { route ->
+                            navController.navigate(route) { launchSingleTop = true }
+                        }
+                }
             )
         }
         composable(
@@ -362,21 +372,11 @@ fun NavGraph(
                 onNavigate = onBottomNavigate,
                 editTaskId = taskId,
                 onBack = { navController.popBackStack() },
-                onTaskPublished = {
-                    navController.popBackStack()
-                }
+                onTaskPublished = { navController.popBackStack() }
             )
         }
         composable(Routes.PROFILE) {
-            val currentUser = session?.user
-            if (currentUser == null) {
-                LaunchedEffect(Unit) {
-                    navController.navigate(Routes.LOGIN) {
-                        popUpTo(navController.graph.id) { inclusive = true }
-                    }
-                }
-                return@composable
-            }
+            val currentUser = session?.user ?: return@composable
             ProfileScreen(
                 viewModel = marketplaceViewModel,
                 profileViewModel = publicProfileViewModel,
@@ -392,13 +392,7 @@ fun NavGraph(
                     navController.navigate(Routes.IDENTITY_VERIFICATION)
                 },
                 onOpenAdmin = { navController.navigate(Routes.ADMIN) },
-                onLogout = {
-                    authViewModel.logout {
-                        navController.navigate(Routes.LOGIN) {
-                            popUpTo(navController.graph.id) { inclusive = true }
-                        }
-                    }
-                }
+                onLogout = authViewModel::logout
             )
         }
         composable(Routes.SETTINGS) {
@@ -476,6 +470,10 @@ fun NavGraph(
             )
         }
         composable(Routes.WALLET) {
+            LifecycleResumeEffect(Unit) {
+                marketplaceViewModel.refreshCheckoutPaymentOnReturn()
+                onPauseOrDispose { }
+            }
             WalletScreen(
                 viewModel = marketplaceViewModel,
                 onBack = { navController.popBackStack() }
@@ -497,6 +495,10 @@ fun NavGraph(
             )
         ) { backStackEntry ->
             val jobId = backStackEntry.arguments?.getInt(Routes.JOB_ID_ARG) ?: 0
+            LifecycleResumeEffect(jobId) {
+                marketplaceViewModel.refreshPaymentOnReturn(jobId)
+                onPauseOrDispose { }
+            }
             JobDetailScreen(
                 jobId = jobId,
                 viewModel = marketplaceViewModel,
@@ -506,20 +508,21 @@ fun NavGraph(
                 }
             )
         }
-        composable(Routes.APPLICATION_SENT) {
-            val application = marketplaceViewModel.uiState.sentApplication
-            val task = marketplaceViewModel.uiState.tasks.firstOrNull {
-                it.idTarea == application?.idTarea
-            }
+        composable(
+            route = Routes.APPLICATION_SENT,
+            arguments = listOf(
+                navArgument(Routes.TASK_ID_ARG) { type = NavType.IntType }
+            )
+        ) { backStackEntry ->
+            val taskId = backStackEntry.arguments?.getInt(Routes.TASK_ID_ARG) ?: 0
+            val state = marketplaceViewModel.uiState
             ApplicationSentScreen(
-                application = application,
-                task = task,
-                onViewOpportunity = {
-                    marketplaceViewModel.clearApplicationFeedback()
-                    navController.popBackStack()
-                },
+                application = state.myApplications
+                    .filter { it.idTarea == taskId }
+                    .maxByOrNull { it.numeroIntento },
+                task = state.taskById(taskId),
+                onViewOpportunity = { navController.popBackStack() },
                 onExplore = {
-                    marketplaceViewModel.clearApplicationFeedback()
                     navController.navigate(Routes.MARKETPLACE) {
                         popUpTo(Routes.MARKETPLACE) { inclusive = false }
                         launchSingleTop = true
@@ -527,6 +530,18 @@ fun NavGraph(
                 }
             )
         }
+    }
+}
+
+/**
+ * Deja solo el inicio de sesión. También olvida las pilas guardadas de las pestañas: si no,
+ * la cuenta siguiente vuelve a las pantallas que dejó abiertas la anterior.
+ */
+private fun NavHostController.closePrivateScreens() {
+    BOTTOM_ROUTES.forEach { clearBackStack(it) }
+    navigate(Routes.LOGIN) {
+        popUpTo(graph.id) { inclusive = true }
+        launchSingleTop = true
     }
 }
 

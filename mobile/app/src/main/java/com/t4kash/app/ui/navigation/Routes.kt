@@ -26,7 +26,6 @@ object Routes {
     const val IDENTITY_VERIFICATION = "profile/identity-verification"
     const val WALLET = "wallet"
     const val ASSIGNED_JOBS = "profile/jobs"
-    const val APPLICATION_SENT = "application-sent"
     const val ADMIN = "profile/admin"
     const val USERNAME_ARG = "username"
     const val PUBLIC_PROFILE = "profile/public/{$USERNAME_ARG}"
@@ -38,6 +37,7 @@ object Routes {
     const val TASK_EDIT = "opportunity/{$TASK_ID_ARG}/edit"
     const val OPPORTUNITY_MAP_TASK = "opportunity-map/{$TASK_ID_ARG}"
     const val TASK_APPLICATIONS = "opportunity/{$TASK_ID_ARG}/applications"
+    const val APPLICATION_SENT = "opportunity/{$TASK_ID_ARG}/application-sent"
     const val MY_PUBLICATIONS = "profile/publications/{$PUBLICATION_FILTER_ARG}"
     const val JOB_DETAILS = "profile/jobs/{$JOB_ID_ARG}"
     const val CONVERSATION_ID_ARG = "conversationId"
@@ -47,6 +47,7 @@ object Routes {
     fun editTask(taskId: Int): String = "opportunity/$taskId/edit"
     fun opportunityMap(taskId: Int): String = "opportunity-map/$taskId"
     fun taskApplications(taskId: Int): String = "opportunity/$taskId/applications"
+    fun applicationSent(taskId: Int): String = "opportunity/$taskId/application-sent"
     fun myPublications(filter: String = "ALL"): String = "profile/publications/$filter"
     fun jobDetails(jobId: Int): String = "profile/jobs/$jobId"
     fun conversation(conversationId: Int): String =
@@ -65,3 +66,27 @@ object Routes {
         return "reset-password?email=${Uri.encode(email)}"
     }
 }
+
+/** Pantallas que se pueden ver sin haber iniciado sesión. */
+private val PUBLIC_ROUTES = setOf(
+    Routes.SPLASH,
+    Routes.LOGIN,
+    Routes.LOGIN_VERIFICATION,
+    Routes.REGISTER,
+    Routes.VERIFY_EMAIL,
+    Routes.FORGOT_PASSWORD,
+    Routes.RESET_PASSWORD
+)
+
+/** Pestañas de la barra inferior: Navigation guarda la pila de cada una al cambiar. */
+internal val BOTTOM_ROUTES = listOf(
+    Routes.MARKETPLACE,
+    Routes.NETWORK,
+    Routes.POST,
+    Routes.CHAT,
+    Routes.PROFILE
+)
+
+/** [route] es la ruta declarada en el grafo; `null` si todavía no hay ninguna. */
+internal fun requiresSession(route: String?): Boolean =
+    route != null && route !in PUBLIC_ROUTES

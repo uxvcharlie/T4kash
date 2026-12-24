@@ -1,15 +1,19 @@
 package com.t4kash.app.ui.service
 
 import com.t4kash.app.BuildConfig
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import okhttp3.logging.HttpLoggingInterceptor
 import com.t4kash.app.ui.session.UserSession
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
+import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
 
 object RetrofitClient {
     private val baseUrl: String
@@ -32,43 +36,42 @@ object RetrofitClient {
         .writeTimeout(30, TimeUnit.SECONDS)
         .callTimeout(45, TimeUnit.SECONDS)
         .addInterceptor { chain ->
-            val request = chain.request()
-            val sessionToken = UserSession.accessToken
-            val authenticatedRequest = sessionToken
-                ?.takeIf { it.isNotBlank() }
-                ?.let { token ->
-                    request.newBuilder()
-                        .header("Authorization", "Bearer $token")
-                        .build()
-                }
-                ?: request
-            chain.proceed(authenticatedRequest).also { response ->
-                if (sessionToken != null && response.code == 401) {
-                    UserSession.clear()
-                }
-            }
+            // El backend valida con los mensajes del idioma que pide el cliente.
+            chain.proceed(
+                chain.request().newBuilder().header("Accept-Language", "es-NI,es").build()
+            )
         }
+        .addInterceptor(
+            SessionInterceptor(
+                accessToken = { UserSession.accessToken },
+                onUnauthorized = { token -> UserSession.expire(token) }
+            )
+        )
         .addInterceptor(loggingInterceptor)
         .build()
 
     /**
-     * Render (plan gratis) apaga el API tras unos minutos sin uso y tarda en
-     * volver. Esta llamada usa un limite mas largo que el resto (90 s) para que
-     * el arranque en frio ocurra en la pantalla de inicio y no en la primera
-     * pantalla real. Devuelve false si el API no respondio; las pantallas
-     * siguientes muestran su propio error.
+     * Render (plan gratis) apaga el API tras unos minutos sin uso y tarda en volver.
+     * Esta llamada lo despierta desde la pantalla de inicio con un límite más largo que
+     * el resto (90 s). Quien la llama puede dejar de esperar cuando quiera: el servidor
+     * sigue arrancando igual. Devuelve false si el API no respondió.
      */
-    suspend fun warmUp(): Boolean = withContext(Dispatchers.IO) {
+    suspend fun warmUp(): Boolean = suspendCancellableCoroutine { continuation ->
         val client = httpClient.newBuilder()
             .readTimeout(90, TimeUnit.SECONDS)
             .callTimeout(90, TimeUnit.SECONDS)
             .build()
-        val request = Request.Builder().url(baseUrl + "health").get().build()
-        try {
-            client.newCall(request).execute().use { it.isSuccessful }
-        } catch (e: Exception) {
-            false
-        }
+        val call = client.newCall(Request.Builder().url(baseUrl + "health").get().build())
+        continuation.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onResponse(call: Call, response: Response) {
+                response.use { continuation.resume(it.isSuccessful) }
+            }
+
+            override fun onFailure(call: Call, e: IOException) {
+                continuation.resume(false)
+            }
+        })
     }
 
     private val retrofit: Retrofit by lazy {

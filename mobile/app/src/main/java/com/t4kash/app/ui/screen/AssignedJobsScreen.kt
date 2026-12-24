@@ -51,7 +51,6 @@ import com.t4kash.app.ui.session.UserSession
 import com.t4kash.app.ui.formatApiDateTime
 import com.t4kash.app.ui.formatNioCurrency
 import com.t4kash.app.ui.model.JobDto
-import com.t4kash.app.ui.model.TaskDto
 import com.t4kash.app.ui.parseApiDateTime
 import com.t4kash.app.ui.theme.T4AmberContainer
 import com.t4kash.app.ui.theme.T4Background
@@ -75,17 +74,15 @@ fun AssignedJobsScreen(
     onJobSelected: (Int) -> Unit
 ) {
     val state = viewModel.uiState
-    val tasksById = state.tasks.associateBy { it.idTarea }
+    val currentUserId = UserSession.currentUserId
     var selectedRoleName by rememberSaveable {
         mutableStateOf(JobRoleFilter.ALL.name)
     }
     val selectedRole = JobRoleFilter.valueOf(selectedRoleName)
-    val relatedJobs = state.jobs.filter { job ->
-        job.belongsToDemoUser(tasksById[job.idTarea])
+    val relatedJobs = state.jobs.filter {
+        it.isStudent(currentUserId) || it.isClient(currentUserId)
     }
-    val visibleJobs = relatedJobs.filter { job ->
-        selectedRole.matches(job, tasksById[job.idTarea])
-    }
+    val visibleJobs = relatedJobs.filter { selectedRole.matches(it, currentUserId) }
 
     LaunchedEffect(Unit) {
         viewModel.refreshJobs()
@@ -100,8 +97,7 @@ fun AssignedJobsScreen(
                 onBack = onBack,
                 actions = {
                     IconButton(
-                        onClick = viewModel::refreshJobs,
-                        enabled = !state.isLoadingJobs
+                        onClick = { viewModel.refreshJobs(force = true) }
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Refresh,
@@ -227,7 +223,9 @@ fun AssignedJobsScreen(
                         ) { job ->
                             AssignedJobCard(
                                 job = job,
-                                task = tasksById[job.idTarea],
+                                amount = job.pago?.montoEstudiante
+                                    ?: state.taskById(job.idTarea)?.presupuesto,
+                                role = job.roleLabel(currentUserId),
                                 onClick = { onJobSelected(job.idTrabajo) },
                                 modifier = Modifier.padding(horizontal = 16.dp)
                             )
@@ -242,7 +240,8 @@ fun AssignedJobsScreen(
 @Composable
 private fun AssignedJobCard(
     job: JobDto,
-    task: TaskDto?,
+    amount: Double?,
+    role: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -269,7 +268,7 @@ private fun AssignedJobCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = task?.titulo ?: "Trabajo #${job.idTrabajo}",
+                        text = job.displayTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = T4Text,
@@ -277,7 +276,7 @@ private fun AssignedJobCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = job.roleLabel(task),
+                        text = role,
                         style = MaterialTheme.typography.bodySmall,
                         color = T4TextMuted
                     )
@@ -298,9 +297,9 @@ private fun AssignedJobCard(
                     style = MaterialTheme.typography.labelMedium,
                     color = T4TextMuted
                 )
-                task?.let {
+                amount?.let {
                     Text(
-                        text = formatNioCurrency(it.presupuesto),
+                        text = formatNioCurrency(it),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = T4MintDark
@@ -384,14 +383,9 @@ private fun JobDateRow(
     }
 }
 
-private fun JobDto.belongsToDemoUser(task: TaskDto?): Boolean {
-    return idEstudiante == UserSession.requireUserId() ||
-        task?.idCliente == UserSession.requireUserId()
-}
-
-private fun JobDto.roleLabel(task: TaskDto?): String {
-    val isClient = task?.idCliente == UserSession.requireUserId()
-    val isStudent = idEstudiante == UserSession.requireUserId()
+private fun JobDto.roleLabel(userId: Int?): String {
+    val isClient = isClient(userId)
+    val isStudent = isStudent(userId)
     return when {
         isClient && isStudent -> "Participas como cliente y estudiante"
         isClient -> "Participas como cliente"
@@ -459,11 +453,11 @@ private enum class JobRoleFilter(val label: String) {
     CLIENT("Como cliente"),
     STUDENT("Como estudiante");
 
-    fun matches(job: JobDto, task: TaskDto?): Boolean {
+    fun matches(job: JobDto, userId: Int?): Boolean {
         return when (this) {
             ALL -> true
-            CLIENT -> task?.idCliente == UserSession.requireUserId()
-            STUDENT -> job.idEstudiante == UserSession.requireUserId()
+            CLIENT -> job.isClient(userId)
+            STUDENT -> job.isStudent(userId)
         }
     }
 }

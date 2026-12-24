@@ -4,15 +4,16 @@ import com.t4kash.app.ui.model.ApplicationDto
 import com.t4kash.app.ui.model.CreateApplicationRequest
 import com.t4kash.app.ui.repository.MarketplaceRepository
 import com.t4kash.app.ui.service.ApiResult
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 
 internal class ApplicationActions(
     private val repository: MarketplaceRepository,
-    private val scope: CoroutineScope,
+    private val scope: SessionScope,
     private val state: MarketplaceStateProvider,
     private val updateState: MarketplaceStateUpdater
 ) {
+    private var loadMineJob: Job? = null
+
     fun applyToTask(taskId: Int, request: CreateApplicationRequest) {
         scope.launch {
             updateState {
@@ -54,11 +55,16 @@ internal class ApplicationActions(
     }
 
     fun loadMine(force: Boolean = false) {
+        scope.sync()
         val current = state()
-        if (current.isLoadingMyApplications || (!force && current.myApplications.isNotEmpty())) {
+        if (
+            !force &&
+            (current.isLoadingMyApplications || current.myApplications.isNotEmpty())
+        ) {
             return
         }
-        scope.launch {
+        loadMineJob?.cancel()
+        loadMineJob = scope.launch {
             updateState {
                 it.copy(
                     isLoadingMyApplications = true,
@@ -81,6 +87,41 @@ internal class ApplicationActions(
                 }
             }
         }
+    }
+
+    fun withdraw(applicationId: Int) {
+        if (state().withdrawingApplicationId != null) return
+        scope.launch {
+            updateState {
+                it.copy(
+                    withdrawingApplicationId = applicationId,
+                    withdrawError = null,
+                    withdrawMessage = null
+                )
+            }
+            when (val result = repository.withdrawApplication(applicationId)) {
+                is ApiResult.Success -> updateState { current ->
+                    current.copy(
+                        withdrawingApplicationId = null,
+                        myApplications = current.myApplications.map {
+                            if (it.idPostulacion == applicationId) result.data else it
+                        },
+                        withdrawMessage = "Retiraste tu postulación."
+                    )
+                }
+
+                is ApiResult.Error -> updateState {
+                    it.copy(
+                        withdrawingApplicationId = null,
+                        withdrawError = result.message
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearWithdrawFeedback() {
+        updateState { it.copy(withdrawError = null, withdrawMessage = null) }
     }
 
     fun load(taskId: Int, force: Boolean = false) {
@@ -173,22 +214,15 @@ internal class ApplicationActions(
                                 else -> it
                             }
                         },
-                        tasks = current.tasks.map {
-                            if (it.idTarea == result.data.idTarea) {
-                                it.copy(estadoTarea = "ASIGNADA")
-                            } else {
-                                it
-                            }
-                        },
                         jobs = listOf(result.data) + current.jobs.filterNot {
                             it.idTrabajo == result.data.idTrabajo
                         },
                         applicationActionMessage = if (paymentMethod == "PAGADITO") {
-                            "Postulacion aceptada. Completa el pago protegido desde Wallet."
+                            "Postulación aceptada. Completá el pago protegido desde Wallet."
                         } else {
-                            "Postulacion aceptada con pago presencial en efectivo."
+                            "Postulación aceptada con pago presencial en efectivo."
                         }
-                    )
+                    ).mapTask(result.data.idTarea) { it.copy(estadoTarea = "ASIGNADA") }
                 }
 
                 is ApiResult.Error -> updateState {

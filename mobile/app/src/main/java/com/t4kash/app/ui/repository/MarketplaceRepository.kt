@@ -4,6 +4,7 @@ import com.t4kash.app.ui.model.ApplicationDto
 import com.t4kash.app.ui.model.AcceptApplicationRequest
 import com.t4kash.app.ui.model.AdminDashboardData
 import com.t4kash.app.ui.model.AttachmentDto
+import com.t4kash.app.ui.model.CancelJobRequest
 import com.t4kash.app.ui.model.CreateApplicationRequest
 import com.t4kash.app.ui.model.CreateDeliveryCommentRequest
 import com.t4kash.app.ui.model.CreateDeliveryRequest
@@ -31,41 +32,52 @@ import com.t4kash.app.ui.model.TaskDto
 import com.t4kash.app.ui.service.ApiResult
 import com.t4kash.app.ui.service.MarketplaceApiService
 import com.t4kash.app.ui.service.RetrofitClient
-import kotlinx.coroutines.CancellationException
+import com.t4kash.app.ui.service.apiCall
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import org.json.JSONObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
-import retrofit2.HttpException
 import java.io.File
 
 class MarketplaceRepository(
     private val api: MarketplaceApiService = RetrofitClient.marketplaceApiService
 ) {
     suspend fun loadHomeData(): ApiResult<MarketplaceHomeData> {
-        return try {
+        return apiCall("No se pudieron cargar las oportunidades.") {
             coroutineScope {
                 val categories = async { api.getCategories() }
                 val tasks = async { api.getTasks() }
-                ApiResult.Success(
-                    MarketplaceHomeData(
-                        categories = categories.await(),
-                        tasks = tasks.await()
-                    )
+                MarketplaceHomeData(
+                    categories = categories.await(),
+                    tasks = tasks.await()
                 )
             }
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudo conectar con la API."))
+        }
+    }
+
+    suspend fun loadMyTasks(): ApiResult<List<TaskDto>> {
+        return apiCall("No se pudieron cargar tus publicaciones.") {
+            val tasks = mutableListOf<TaskDto>()
+            for (page in 0 until MY_TASKS_MAX_PAGES) {
+                val batch = api.getMyTasks(page, MY_TASKS_PAGE_SIZE)
+                tasks += batch
+                if (batch.size < MY_TASKS_PAGE_SIZE) break
+            }
+            // Publicar mientras se pagina corre las filas y puede repetir una.
+            tasks.distinctBy { it.idTarea }
+        }
+    }
+
+    suspend fun loadTask(taskId: Int): ApiResult<TaskDto> {
+        return apiCall("No se pudo cargar la oportunidad.") {
+            api.getTask(taskId)
         }
     }
 
     suspend fun createTask(request: CreateTaskRequest): ApiResult<TaskDto> {
-        return try {
-            ApiResult.Success(api.createTask(request))
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudo publicar la oportunidad."))
+        return apiCall("No se pudo publicar la oportunidad.") {
+            api.createTask(request)
         }
     }
 
@@ -73,18 +85,14 @@ class MarketplaceRepository(
         taskId: Int,
         request: CreateTaskRequest
     ): ApiResult<TaskDto> {
-        return try {
-            ApiResult.Success(api.updateTask(taskId, request))
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudo actualizar la oportunidad."))
+        return apiCall("No se pudo actualizar la oportunidad.") {
+            api.updateTask(taskId, request)
         }
     }
 
     suspend fun cancelTask(taskId: Int): ApiResult<TaskDto> {
-        return try {
-            ApiResult.Success(api.cancelTask(taskId))
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudo cancelar la oportunidad."))
+        return apiCall("No se pudo cancelar la oportunidad.") {
+            api.cancelTask(taskId)
         }
     }
 
@@ -92,26 +100,20 @@ class MarketplaceRepository(
         taskId: Int,
         request: CreateApplicationRequest
     ): ApiResult<ApplicationDto> {
-        return try {
-            ApiResult.Success(api.applyToTask(taskId, request))
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudo enviar la postulacion."))
+        return apiCall("No se pudo enviar la postulación.") {
+            api.applyToTask(taskId, request)
         }
     }
 
     suspend fun loadApplications(taskId: Int): ApiResult<List<ApplicationDto>> {
-        return try {
-            ApiResult.Success(api.getApplications(taskId))
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudieron cargar las postulaciones."))
+        return apiCall("No se pudieron cargar las postulaciones.") {
+            api.getApplications(taskId)
         }
     }
 
     suspend fun loadMyApplications(): ApiResult<List<ApplicationDto>> {
-        return try {
-            ApiResult.Success(api.getMyApplications())
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudo cargar tu historial de postulaciones."))
+        return apiCall("No se pudo cargar tu historial de postulaciones.") {
+            api.getMyApplications()
         }
     }
 
@@ -119,39 +121,41 @@ class MarketplaceRepository(
         applicationId: Int,
         paymentMethod: String
     ): ApiResult<JobDto> {
-        return try {
-            ApiResult.Success(
-                api.acceptApplication(
-                    applicationId,
-                    AcceptApplicationRequest(paymentMethod)
-                )
+        return apiCall("No se pudo aceptar la postulación.") {
+            api.acceptApplication(
+                applicationId,
+                AcceptApplicationRequest(paymentMethod)
             )
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudo aceptar la postulacion."))
         }
     }
 
     suspend fun rejectApplication(applicationId: Int): ApiResult<ApplicationDto> {
-        return try {
-            ApiResult.Success(api.rejectApplication(applicationId))
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudo rechazar la postulacion."))
+        return apiCall("No se pudo rechazar la postulación.") {
+            api.rejectApplication(applicationId)
+        }
+    }
+
+    suspend fun withdrawApplication(applicationId: Int): ApiResult<ApplicationDto> {
+        return apiCall("No se pudo retirar la postulación.") {
+            api.withdrawApplication(applicationId)
+        }
+    }
+
+    suspend fun cancelJob(jobId: Int, request: CancelJobRequest): ApiResult<JobDto> {
+        return apiCall("No se pudo cancelar el trabajo.") {
+            api.cancelJob(jobId, request)
         }
     }
 
     suspend fun loadJobs(): ApiResult<List<JobDto>> {
-        return try {
-            ApiResult.Success(api.getJobs())
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudieron cargar los trabajos asignados."))
+        return apiCall("No se pudieron cargar los trabajos asignados.") {
+            api.getJobs()
         }
     }
 
     suspend fun loadDeliveries(jobId: Int): ApiResult<List<DeliveryDto>> {
-        return try {
-            ApiResult.Success(api.getDeliveries(jobId))
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudieron cargar las entregas."))
+        return apiCall("No se pudieron cargar las entregas.") {
+            api.getDeliveries(jobId)
         }
     }
 
@@ -159,26 +163,20 @@ class MarketplaceRepository(
         jobId: Int,
         request: CreateDeliveryRequest
     ): ApiResult<DeliveryDto> {
-        return try {
-            ApiResult.Success(api.createDelivery(jobId, request))
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudo enviar la entrega."))
+        return apiCall("No se pudo enviar la entrega.") {
+            api.createDelivery(jobId, request)
         }
     }
 
     suspend fun approveDelivery(deliveryId: Int): ApiResult<DeliveryDto> {
-        return try {
-            ApiResult.Success(api.approveDelivery(deliveryId))
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudo aprobar la entrega."))
+        return apiCall("No se pudo aprobar la entrega.") {
+            api.approveDelivery(deliveryId)
         }
     }
 
     suspend fun loadRatings(jobId: Int): ApiResult<List<RatingDto>> {
-        return try {
-            ApiResult.Success(api.getRatings(jobId))
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudieron cargar las calificaciones."))
+        return apiCall("No se pudieron cargar las calificaciones.") {
+            api.getRatings(jobId)
         }
     }
 
@@ -186,10 +184,8 @@ class MarketplaceRepository(
         jobId: Int,
         request: CreateRatingRequest
     ): ApiResult<RatingDto> {
-        return try {
-            ApiResult.Success(api.createRating(jobId, request))
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudo enviar la calificacion."))
+        return apiCall("No se pudo enviar la calificación.") {
+            api.createRating(jobId, request)
         }
     }
 
@@ -197,10 +193,8 @@ class MarketplaceRepository(
         deliveryId: Int,
         request: RequestDeliveryChangesRequest
     ): ApiResult<DeliveryDto> {
-        return try {
-            ApiResult.Success(api.requestDeliveryChanges(deliveryId, request))
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudieron solicitar los cambios."))
+        return apiCall("No se pudieron solicitar los cambios.") {
+            api.requestDeliveryChanges(deliveryId, request)
         }
     }
 
@@ -208,10 +202,8 @@ class MarketplaceRepository(
         deliveryId: Int,
         request: CreateDeliveryCommentRequest
     ): ApiResult<DeliveryDto> {
-        return try {
-            ApiResult.Success(api.commentDelivery(deliveryId, request))
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudo registrar el comentario."))
+        return apiCall("No se pudo registrar el comentario.") {
+            api.commentDelivery(deliveryId, request)
         }
     }
 
@@ -220,52 +212,38 @@ class MarketplaceRepository(
         longitude: Double,
         radiusKm: Double
     ): ApiResult<List<QuickTaskDto>> {
-        return try {
-            ApiResult.Success(
-                api.getNearbyQuickTasks(latitude, longitude, radiusKm)
-            )
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudieron buscar tareas rapidas."))
+        return apiCall("No se pudieron buscar tareas rápidas.") {
+            api.getNearbyQuickTasks(latitude, longitude, radiusKm)
         }
     }
 
     suspend fun claimQuickTask(taskId: Int): ApiResult<JobDto> {
-        return try {
-            ApiResult.Success(api.claimQuickTask(taskId))
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudo tomar la tarea rapida."))
+        return apiCall("No se pudo tomar la tarea rápida.") {
+            api.claimQuickTask(taskId)
         }
     }
 
     suspend fun loadWallet(): ApiResult<WalletDto> {
-        return try {
-            ApiResult.Success(api.getWallet())
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudo cargar tu Wallet."))
+        return apiCall("No se pudo cargar tu Wallet.") {
+            api.getWallet()
         }
     }
 
     suspend fun createPaymentCheckout(jobId: Int): ApiResult<CheckoutDto> {
-        return try {
-            ApiResult.Success(api.createPaymentCheckout(jobId))
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudo abrir Pagadito Sandbox."))
+        return apiCall("No se pudo abrir Pagadito.") {
+            api.createPaymentCheckout(jobId)
         }
     }
 
     suspend fun confirmCashReceipt(jobId: Int): ApiResult<PaymentDto> {
-        return try {
-            ApiResult.Success(api.confirmCashReceipt(jobId))
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudo confirmar el pago en efectivo."))
+        return apiCall("No se pudo confirmar el pago en efectivo.") {
+            api.confirmCashReceipt(jobId)
         }
     }
 
     suspend fun refreshPayment(paymentId: Int): ApiResult<PaymentDto> {
-        return try {
-            ApiResult.Success(api.refreshPayment(paymentId))
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudo actualizar el pago."))
+        return apiCall("No se pudo actualizar el pago.") {
+            api.refreshPayment(paymentId)
         }
     }
 
@@ -275,31 +253,23 @@ class MarketplaceRepository(
         description: String,
         requestedSolution: String
     ): ApiResult<PaymentDisputeDto> {
-        return try {
-            ApiResult.Success(
-                api.openPaymentDispute(
-                    paymentId,
-                    CreatePaymentDisputeRequest(reason, description, requestedSolution)
-                )
+        return apiCall("No se pudo abrir la disputa.") {
+            api.openPaymentDispute(
+                paymentId,
+                CreatePaymentDisputeRequest(reason, description, requestedSolution)
             )
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudo abrir la disputa."))
         }
     }
 
     suspend fun loadTaskAttachments(taskId: Int): ApiResult<List<AttachmentDto>> {
-        return try {
-            ApiResult.Success(api.getTaskAttachments(taskId))
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudieron cargar los archivos de la tarea."))
+        return apiCall("No se pudieron cargar los archivos de la tarea.") {
+            api.getTaskAttachments(taskId)
         }
     }
 
     suspend fun loadJobAttachments(jobId: Int): ApiResult<List<AttachmentDto>> {
-        return try {
-            ApiResult.Success(api.getJobAttachments(jobId))
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudieron cargar los archivos del trabajo."))
+        return apiCall("No se pudieron cargar los archivos del trabajo.") {
+            api.getJobAttachments(jobId)
         }
     }
 
@@ -334,38 +304,30 @@ class MarketplaceRepository(
         category: String,
         description: String?
     ): ApiResult<ReportDto> {
-        return try {
-            ApiResult.Success(
-                api.createTaskReport(
-                    taskId,
-                    CreateTaskReportRequest(category, description)
-                )
+        return apiCall("No se pudo enviar el reporte.") {
+            api.createTaskReport(
+                taskId,
+                CreateTaskReportRequest(category, description)
             )
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudo enviar el reporte."))
         }
     }
 
     suspend fun loadAdminDashboard(): ApiResult<AdminDashboardData> {
-        return try {
+        return apiCall("No se pudo cargar el panel administrativo.") {
             coroutineScope {
                 val summary = async { api.getAdminSummary() }
                 val verifications = async { api.getPendingStudentVerifications() }
                 val reports = async { api.getAdminReports() }
                 val tasks = async { api.getAdminTasks() }
                 val paymentDisputes = async { api.getAdminPaymentDisputes() }
-                ApiResult.Success(
-                    AdminDashboardData(
-                        summary = summary.await(),
-                        verifications = verifications.await(),
-                        reports = reports.await(),
-                        tasks = tasks.await(),
-                        paymentDisputes = paymentDisputes.await()
-                    )
+                AdminDashboardData(
+                    summary = summary.await(),
+                    verifications = verifications.await(),
+                    reports = reports.await(),
+                    tasks = tasks.await(),
+                    paymentDisputes = paymentDisputes.await()
                 )
             }
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudo cargar el panel administrativo."))
         }
     }
 
@@ -373,15 +335,11 @@ class MarketplaceRepository(
         userId: Int,
         observation: String?
     ): ApiResult<StudentVerificationDto> {
-        return try {
-            ApiResult.Success(
-                api.approveStudentVerification(
-                    userId,
-                    ReviewStudentVerificationRequest(observation)
-                )
+        return apiCall("No se pudo aprobar la verificación.") {
+            api.approveStudentVerification(
+                userId,
+                ReviewStudentVerificationRequest(observation)
             )
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudo aprobar la verificacion."))
         }
     }
 
@@ -389,23 +347,17 @@ class MarketplaceRepository(
         userId: Int,
         observation: String?
     ): ApiResult<StudentVerificationDto> {
-        return try {
-            ApiResult.Success(
-                api.rejectStudentVerification(
-                    userId,
-                    ReviewStudentVerificationRequest(observation)
-                )
+        return apiCall("No se pudo rechazar la verificación.") {
+            api.rejectStudentVerification(
+                userId,
+                ReviewStudentVerificationRequest(observation)
             )
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudo rechazar la verificacion."))
         }
     }
 
     suspend fun cancelTaskAsAdmin(taskId: Int): ApiResult<TaskDto> {
-        return try {
-            ApiResult.Success(api.cancelTaskAsAdmin(taskId))
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudo retirar la publicacion."))
+        return apiCall("No se pudo retirar la publicación.") {
+            api.cancelTaskAsAdmin(taskId)
         }
     }
 
@@ -415,19 +367,15 @@ class MarketplaceRepository(
         observation: String?,
         removeTask: Boolean
     ): ApiResult<ReportDto> {
-        return try {
-            ApiResult.Success(
-                api.reviewReport(
-                    reportId,
-                    ReviewReportRequest(
-                        estadoReporte = status,
-                        observacion = observation,
-                        retirarPublicacion = removeTask
-                    )
+        return apiCall("No se pudo revisar el reporte.") {
+            api.reviewReport(
+                reportId,
+                ReviewReportRequest(
+                    estadoReporte = status,
+                    observacion = observation,
+                    retirarPublicacion = removeTask
                 )
             )
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudo revisar el reporte."))
         }
     }
 
@@ -436,15 +384,11 @@ class MarketplaceRepository(
         decision: String,
         resolution: String
     ): ApiResult<PaymentDisputeDto> {
-        return try {
-            ApiResult.Success(
-                api.resolvePaymentDispute(
-                    disputeId,
-                    ResolvePaymentDisputeRequest(decision, resolution)
-                )
+        return apiCall("No se pudo resolver la disputa.") {
+            api.resolvePaymentDispute(
+                disputeId,
+                ResolvePaymentDisputeRequest(decision, resolution)
             )
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudo resolver la disputa."))
         }
     }
 
@@ -452,37 +396,24 @@ class MarketplaceRepository(
         attachment: PendingAttachment,
         upload: suspend (MultipartBody.Part) -> AttachmentDto
     ): ApiResult<AttachmentDto> {
-        return try {
-            val mediaType = attachment.mimeType.toMediaType()
-            val localFile = File(attachment.localPath)
-            if (!localFile.isFile) {
-                return ApiResult.Error("El archivo ${attachment.name} ya no esta disponible.")
-            }
-            val fileBody = localFile.asRequestBody(mediaType)
+        val localFile = File(attachment.localPath)
+        if (!localFile.isFile) {
+            return ApiResult.Error("El archivo ${attachment.name} ya no está disponible.")
+        }
+        return apiCall("No se pudo subir ${attachment.name}.") {
             val filePart = MultipartBody.Part.createFormData(
                 "file",
                 attachment.name,
-                fileBody
+                localFile.asRequestBody(attachment.mimeType.toMediaType())
             )
-            ApiResult.Success(upload(filePart)).also {
-                localFile.delete()
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(e.apiMessage("No se pudo subir ${attachment.name}."))
+            upload(filePart).also { localFile.delete() }
         }
     }
-}
 
-private fun Exception.apiMessage(fallback: String): String {
-    if (this is CancellationException) throw this
-    if (this is HttpException) {
-        val detail = runCatching {
-            val body = response()?.errorBody()?.string().orEmpty()
-            JSONObject(body).optString("detail")
-        }.getOrNull()
-        if (!detail.isNullOrBlank()) {
-            return detail
-        }
+    private companion object {
+        const val MY_TASKS_PAGE_SIZE = 100
+
+        // Tope de seguridad: 2000 publicaciones propias.
+        const val MY_TASKS_MAX_PAGES = 20
     }
-    return message?.takeIf { it.isNotBlank() } ?: fallback
 }

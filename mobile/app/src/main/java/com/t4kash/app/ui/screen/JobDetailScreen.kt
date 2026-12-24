@@ -96,7 +96,7 @@ fun JobDetailScreen(
 ) {
     val state = viewModel.uiState
     val job = state.jobs.firstOrNull { it.idTrabajo == jobId }
-    val task = state.tasks.firstOrNull { it.idTarea == job?.idTarea }
+    val task = state.taskById(job?.idTarea)
     val focusManager = LocalFocusManager.current
     val uriHandler = LocalUriHandler.current
     var description by remember(jobId) { mutableStateOf("") }
@@ -186,15 +186,15 @@ fun JobDetailScreen(
                 ) {
                     ConnectionErrorState(
                         message = state.jobsError ?: "No se encontro el trabajo indicado.",
-                        onRetry = viewModel::refreshJobs
+                        onRetry = { viewModel.refreshJobs(force = true) }
                     )
                 }
             }
 
             else -> {
-                val currentUserId = UserSession.requireUserId()
-                val isStudent = job.idEstudiante == currentUserId
-                val isClient = task?.idCliente == currentUserId
+                val currentUserId = UserSession.currentUserId
+                val isStudent = job.isStudent(currentUserId)
+                val isClient = job.isClient(currentUserId)
                 val hasPendingReview = state.deliveries.any {
                     it.estadoEntrega.equals("ENVIADA", ignoreCase = true)
                 }
@@ -923,7 +923,7 @@ private fun JobSummary(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = task?.titulo ?: "Trabajo #${job.idTrabajo}",
+                        text = job.displayTitle,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = androidx.compose.ui.graphics.Color.White,

@@ -9,7 +9,8 @@ import com.t4kash.app.ui.model.PublicProfileDto
 import com.t4kash.app.ui.repository.AuthRepository
 import com.t4kash.app.ui.service.ApiResult
 import com.t4kash.app.ui.session.UserSession
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 
 data class PublicProfileUiState(
     val profile: PublicProfileDto? = null,
@@ -20,13 +21,21 @@ data class PublicProfileUiState(
 )
 
 class PublicProfileViewModel(
-    private val repository: AuthRepository = AuthRepository()
+    private val repository: AuthRepository = AuthRepository(),
+    scope: CoroutineScope? = null,
+    currentUserId: () -> Int? = connectedUserId
 ) : ViewModel() {
     var uiState by mutableStateOf(PublicProfileUiState())
         private set
 
+    private val sessionScope = SessionScope(scope ?: viewModelScope, currentUserId) {
+        uiState = PublicProfileUiState()
+    }
+    private var loadJob: Job? = null
+
     fun load(username: String) {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = sessionScope.launch {
             uiState = PublicProfileUiState(isLoading = true)
             when (val result = repository.getPublicProfile(username)) {
                 is ApiResult.Success -> uiState = PublicProfileUiState(
@@ -42,7 +51,7 @@ class PublicProfileViewModel(
 
     fun updateUsername(username: String, onSuccess: () -> Unit) {
         if (uiState.isUpdating) return
-        viewModelScope.launch {
+        sessionScope.launch {
             uiState = uiState.copy(
                 isUpdating = true,
                 errorMessage = null,
@@ -72,6 +81,9 @@ class PublicProfileViewModel(
             }
         }
     }
+
+    /** Borra los datos si la cuenta conectada ya no es la que los cargó. */
+    fun syncSession() = sessionScope.sync()
 
     fun clearFeedback() {
         uiState = uiState.copy(errorMessage = null, infoMessage = null)

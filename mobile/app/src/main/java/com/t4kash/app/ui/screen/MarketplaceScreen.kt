@@ -66,6 +66,8 @@ import com.t4kash.app.ui.components.SearchableSelectionDialog
 import com.t4kash.app.ui.components.SelectionOption
 import com.t4kash.app.ui.components.StatusChip
 import com.t4kash.app.ui.components.T4BottomBar
+import com.t4kash.app.ui.components.T4LoadingState
+import com.t4kash.app.ui.components.T4SecondaryButton
 import com.t4kash.app.ui.components.T4BrandMark
 import com.t4kash.app.ui.components.keepVisibleAboveKeyboard
 import com.t4kash.app.ui.components.t4CategoryColors
@@ -154,7 +156,7 @@ fun MarketplaceScreen(
                 currentRoute = currentRoute,
                 onNavigate = onNavigate,
                 onReselect = { route ->
-                    if (route == Routes.MARKETPLACE && !state.isLoading) {
+                    if (route == Routes.MARKETPLACE) {
                         viewModel.refresh(force = true)
                     }
                 }
@@ -253,6 +255,20 @@ fun MarketplaceScreen(
                 }
 
                 when {
+                    state.isWakingServer && state.tasks.isEmpty() -> item {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            T4LoadingState(
+                                modifier = Modifier.fillMaxWidth(),
+                                message = "El servidor está arrancando. " +
+                                    "Puede tardar hasta un minuto…"
+                            )
+                            T4SecondaryButton(
+                                text = "Reintentar",
+                                onClick = { viewModel.refresh(force = true) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
                     state.isLoading && state.tasks.isEmpty() -> item { LoadingState() }
                     state.errorMessage != null && state.tasks.isEmpty() -> {
                         item {

@@ -3,12 +3,10 @@ package com.t4kash.app.ui.viewmodel
 import com.t4kash.app.ui.model.CreateRatingRequest
 import com.t4kash.app.ui.repository.MarketplaceRepository
 import com.t4kash.app.ui.service.ApiResult
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 
 internal class RatingActions(
     private val repository: MarketplaceRepository,
-    private val scope: CoroutineScope,
+    private val scope: SessionScope,
     private val state: MarketplaceStateProvider,
     private val updateState: MarketplaceStateUpdater
 ) {
@@ -87,7 +85,7 @@ internal class RatingActions(
                         managedJobId = jobId,
                         ratings = listOf(result.data) + existingRatings,
                         isSubmittingRating = false,
-                        ratingActionMessage = "Calificacion enviada correctamente."
+                        ratingActionMessage = "Calificación enviada correctamente."
                     )
                 }
 

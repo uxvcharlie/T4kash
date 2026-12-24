@@ -29,6 +29,8 @@ data class AuthUiState(
     val isLoadingOptions: Boolean = false,
     val errorMessage: String? = null,
     val infoMessage: String? = null,
+    /** Por qué hay que volver a iniciar sesión. Se muestra en el inicio de sesión. */
+    val sessionNotice: String? = null,
     val universities: List<UniversityDto> = emptyList(),
     val careers: List<CareerDto> = emptyList(),
     val careersUniversityId: Int? = null
@@ -50,7 +52,8 @@ class AuthViewModel(
             uiState = uiState.copy(
                 isLoading = true,
                 errorMessage = null,
-                infoMessage = null
+                infoMessage = null,
+                sessionNotice = null
             )
             when (
                 val result = repository.login(
@@ -321,29 +324,32 @@ class AuthViewModel(
         }
     }
 
-    fun validateStoredSession(onInvalid: () -> Unit = {}) {
+    /** Si el servidor rechaza la sesión guardada, la cierra el interceptor de red. */
+    fun validateStoredSession() {
         if (UserSession.current == null) return
         viewModelScope.launch {
-            when (val result = repository.getCurrentUser()) {
-                is ApiResult.Success -> UserSession.updateUser(result.data.toSessionUser())
-                is ApiResult.Error -> {
-                    if (UserSession.current == null) {
-                        onInvalid()
-                    }
-                }
+            val result = repository.getCurrentUser()
+            if (result is ApiResult.Success) {
+                UserSession.updateUser(result.data.toSessionUser())
             }
         }
     }
 
-    fun logout(onFinished: () -> Unit) {
-        viewModelScope.launch {
-            if (UserSession.current != null) {
-                repository.logout()
-            }
-            UserSession.clear()
-            uiState = AuthUiState()
-            onFinished()
-        }
+    /**
+     * Cierra la sesión en el teléfono al instante y después avisa al servidor: esperar su
+     * respuesta dejaría los datos a la vista mientras arranca o si no hay conexión.
+     */
+    fun logout() {
+        val token = UserSession.accessToken ?: return
+        UserSession.clear()
+        uiState = AuthUiState()
+        viewModelScope.launch { repository.logout(token) }
+    }
+
+    fun showSessionExpired() {
+        uiState = AuthUiState(
+            sessionNotice = "Tu sesión venció. Iniciá sesión de nuevo para continuar."
+        )
     }
 
     fun clearError() {

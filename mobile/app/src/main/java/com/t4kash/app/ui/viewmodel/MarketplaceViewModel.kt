@@ -9,50 +9,75 @@ import com.t4kash.app.ui.model.ApplicationDto
 import com.t4kash.app.ui.model.CreateApplicationRequest
 import com.t4kash.app.ui.model.CreateTaskRequest
 import com.t4kash.app.ui.model.DeliveryDto
+import com.t4kash.app.ui.model.PaymentDto
 import com.t4kash.app.ui.model.PendingAttachment
+import com.t4kash.app.ui.model.TaskDto
 import com.t4kash.app.ui.repository.MarketplaceRepository
+import com.t4kash.app.ui.service.ApiErrorKind
 import com.t4kash.app.ui.service.ApiResult
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MarketplaceViewModel(
-    private val repository: MarketplaceRepository = MarketplaceRepository()
+    private val repository: MarketplaceRepository = MarketplaceRepository(),
+    scope: CoroutineScope? = null,
+    currentUserId: () -> Int? = connectedUserId
 ) : ViewModel() {
     var uiState by mutableStateOf(MarketplaceUiState())
         private set
 
     private val refreshPolicy = RefreshPolicy()
+    private val sessionScope = SessionScope(scope ?: viewModelScope, currentUserId) {
+        refreshPolicy.clear()
+        uiState = MarketplaceUiState()
+    }
+    private var homeJob: Job? = null
+    private var myTasksJob: Job? = null
+    private var jobsJob: Job? = null
+    private var walletJob: Job? = null
     private var quickTaskSearchJob: Job? = null
     private val applicationActions = ApplicationActions(
         repository = repository,
-        scope = viewModelScope,
+        scope = sessionScope,
         state = { uiState },
         updateState = ::updateState
     )
     private val deliveryActions = DeliveryActions(
         repository = repository,
-        scope = viewModelScope,
+        scope = sessionScope,
         state = { uiState },
         updateState = ::updateState
     )
     private val attachmentActions = AttachmentActions(
         repository = repository,
-        scope = viewModelScope,
+        scope = sessionScope,
         state = { uiState },
         updateState = ::updateState
     )
     private val ratingActions = RatingActions(
         repository = repository,
-        scope = viewModelScope,
+        scope = sessionScope,
         state = { uiState },
         updateState = ::updateState
     )
 
-    init {
-        refresh()
-    }
+    private val jobActions = JobActions(
+        repository = repository,
+        scope = sessionScope,
+        state = { uiState },
+        updateState = ::updateState
+    )
+
+    /**
+     * Borra los datos si la cuenta conectada ya no es la que los cargó. Va antes de decidir
+     * si algo está reciente: lo reciente de otra cuenta no cuenta.
+     */
+    fun syncSession() = sessionScope.sync()
 
     fun refresh(force: Boolean = false) {
+        syncSession()
         if (
             !refreshPolicy.shouldRefresh(
                 target = RefreshTarget.HOME,
@@ -62,17 +87,37 @@ class MarketplaceViewModel(
         ) {
             return
         }
-        viewModelScope.launch {
-            updateState { it.copy(isLoading = true, errorMessage = null) }
-            when (val result = repository.loadHomeData()) {
+        homeJob?.cancel()
+        homeJob = sessionScope.launch {
+            val isFirstLoad = uiState.categories.isEmpty()
+            updateState {
+                it.copy(
+                    isLoading = true,
+                    isWakingServer = false,
+                    errorMessage = null,
+                    errorKind = null
+                )
+            }
+            val slowNotice = launch {
+                if (isFirstLoad) {
+                    delay(SLOW_LOAD_MILLIS)
+                    updateState { it.copy(isWakingServer = true) }
+                }
+            }
+            var result = repository.loadHomeData()
+            if (isFirstLoad && result is ApiResult.Error && result.kind.isWorthRetrying) {
+                result = repository.loadHomeData()
+            }
+            slowNotice.cancel()
+            when (result) {
                 is ApiResult.Success -> {
                     refreshPolicy.markSuccessful(RefreshTarget.HOME)
                     updateState {
                         it.copy(
                             isLoading = false,
+                            isWakingServer = false,
                             categories = result.data.categories,
-                            tasks = result.data.tasks,
-                            errorMessage = null
+                            tasks = result.data.tasks
                         )
                     }
                 }
@@ -80,15 +125,76 @@ class MarketplaceViewModel(
                 is ApiResult.Error -> updateState {
                     it.copy(
                         isLoading = false,
-                        errorMessage = result.message
+                        isWakingServer = false,
+                        errorMessage = result.message,
+                        errorKind = result.kind
                     )
                 }
             }
         }
     }
 
+    fun loadMyTasks(force: Boolean = false) {
+        syncSession()
+        if (
+            !refreshPolicy.shouldRefresh(
+                target = RefreshTarget.MY_TASKS,
+                force = force,
+                isLoading = uiState.isLoadingMyTasks
+            )
+        ) {
+            return
+        }
+        myTasksJob?.cancel()
+        myTasksJob = sessionScope.launch {
+            updateState { it.copy(isLoadingMyTasks = true, myTasksError = null) }
+            when (val result = repository.loadMyTasks()) {
+                is ApiResult.Success -> {
+                    refreshPolicy.markSuccessful(RefreshTarget.MY_TASKS)
+                    updateState {
+                        it.copy(isLoadingMyTasks = false, myTasks = result.data)
+                    }
+                }
+
+                is ApiResult.Error -> updateState {
+                    it.copy(
+                        isLoadingMyTasks = false,
+                        myTasksError = result.message
+                    )
+                }
+            }
+        }
+    }
+
+    /** Pide siempre la versión actual; mientras tanto se puede mostrar la que ya hay. */
+    fun loadTask(taskId: Int) {
+        if (uiState.loadingTaskId == taskId) return
+        sessionScope.launch {
+            updateState { it.copy(loadingTaskId = taskId, taskError = null) }
+            val result = repository.loadTask(taskId)
+            updateState { current ->
+                val updated = when (result) {
+                    is ApiResult.Success -> current
+                        .copy(openedTasks = current.openedTasks + (taskId to result.data))
+                        .mapTask(taskId) { result.data }
+
+                    is ApiResult.Error -> if (current.loadingTaskId == taskId) {
+                        current.copy(taskError = result.message)
+                    } else {
+                        current
+                    }
+                }
+                if (updated.loadingTaskId == taskId) {
+                    updated.copy(loadingTaskId = null)
+                } else {
+                    updated
+                }
+            }
+        }
+    }
+
     fun publishTask(request: CreateTaskRequest) {
-        viewModelScope.launch {
+        sessionScope.launch {
             updateState {
                 it.copy(
                     isPublishing = true,
@@ -100,9 +206,8 @@ class MarketplaceViewModel(
                 is ApiResult.Success -> updateState { current ->
                     current.copy(
                         isPublishing = false,
-                        tasks = listOf(result.data) + current.tasks.filterNot {
-                            it.idTarea == result.data.idTarea
-                        },
+                        tasks = current.tasks.withFirst(result.data),
+                        myTasks = current.myTasks.withFirst(result.data),
                         publishedTask = result.data
                     )
                 }
@@ -130,7 +235,7 @@ class MarketplaceViewModel(
     }
 
     fun updateTask(taskId: Int, request: CreateTaskRequest) {
-        viewModelScope.launch {
+        sessionScope.launch {
             updateState {
                 it.copy(
                     isUpdatingTask = true,
@@ -142,11 +247,8 @@ class MarketplaceViewModel(
                 is ApiResult.Success -> updateState { current ->
                     current.copy(
                         isUpdatingTask = false,
-                        updatedTask = result.data,
-                        tasks = current.tasks.map {
-                            if (it.idTarea == result.data.idTarea) result.data else it
-                        }
-                    )
+                        updatedTask = result.data
+                    ).mapTask(result.data.idTarea) { result.data }
                 }
 
                 is ApiResult.Error -> updateState {
@@ -160,7 +262,7 @@ class MarketplaceViewModel(
     }
 
     fun cancelTask(taskId: Int) {
-        viewModelScope.launch {
+        sessionScope.launch {
             updateState {
                 it.copy(
                     isUpdatingTask = true,
@@ -172,11 +274,8 @@ class MarketplaceViewModel(
                 is ApiResult.Success -> updateState { current ->
                     current.copy(
                         isUpdatingTask = false,
-                        cancelledTaskId = taskId,
-                        tasks = current.tasks.map {
-                            if (it.idTarea == taskId) result.data else it
-                        }
-                    )
+                        cancelledTaskId = taskId
+                    ).mapTask(taskId) { result.data }
                 }
 
                 is ApiResult.Error -> updateState {
@@ -201,6 +300,14 @@ class MarketplaceViewModel(
         applicationActions.loadMine(force)
     }
 
+    fun withdrawApplication(applicationId: Int) {
+        applicationActions.withdraw(applicationId)
+    }
+
+    fun clearWithdrawFeedback() {
+        applicationActions.clearWithdrawFeedback()
+    }
+
     fun loadApplications(taskId: Int, force: Boolean = false) {
         applicationActions.load(taskId, force)
     }
@@ -211,7 +318,7 @@ class MarketplaceViewModel(
 
     fun searchQuickTasks(latitude: Double, longitude: Double, radiusKm: Double) {
         quickTaskSearchJob?.cancel()
-        quickTaskSearchJob = viewModelScope.launch {
+        quickTaskSearchJob = sessionScope.launch {
             updateState {
                 it.copy(isLoadingQuickTasks = true, quickTasksError = null)
             }
@@ -242,7 +349,7 @@ class MarketplaceViewModel(
 
     fun claimQuickTask(taskId: Int) {
         if (uiState.claimingQuickTaskId != null) return
-        viewModelScope.launch {
+        sessionScope.launch {
             updateState {
                 it.copy(
                     claimingQuickTaskId = taskId,
@@ -257,15 +364,8 @@ class MarketplaceViewModel(
                         claimedQuickJob = result.data,
                         quickTasks = current.quickTasks.filterNot {
                             it.tarea.idTarea == taskId
-                        },
-                        tasks = current.tasks.map { task ->
-                            if (task.idTarea == taskId) {
-                                task.copy(estadoTarea = "ASIGNADA")
-                            } else {
-                                task
-                            }
                         }
-                    )
+                    ).mapTask(taskId) { it.copy(estadoTarea = "ASIGNADA") }
                 }
 
                 is ApiResult.Error -> updateState {
@@ -293,6 +393,7 @@ class MarketplaceViewModel(
     }
 
     fun refreshJobs(force: Boolean = false) {
+        syncSession()
         if (
             !refreshPolicy.shouldRefresh(
                 target = RefreshTarget.JOBS,
@@ -302,7 +403,8 @@ class MarketplaceViewModel(
         ) {
             return
         }
-        viewModelScope.launch {
+        jobsJob?.cancel()
+        jobsJob = sessionScope.launch {
             updateState { it.copy(isLoadingJobs = true, jobsError = null) }
             when (val result = repository.loadJobs()) {
                 is ApiResult.Success -> {
@@ -323,6 +425,17 @@ class MarketplaceViewModel(
                 }
             }
         }
+    }
+
+    fun cancelJob(jobId: Int, reason: String?) {
+        jobActions.cancel(jobId, reason) {
+            // El pago también se cancela y Wallet lo muestra.
+            if (uiState.wallet != null) loadWallet(force = true)
+        }
+    }
+
+    fun clearJobCancelFeedback() {
+        jobActions.clearFeedback()
     }
 
     fun loadDeliveries(jobId: Int, force: Boolean = false) {
@@ -365,9 +478,11 @@ class MarketplaceViewModel(
         ratingActions.clearFeedback()
     }
 
-    fun loadWallet() {
-        if (uiState.isLoadingWallet) return
-        viewModelScope.launch {
+    fun loadWallet(force: Boolean = false) {
+        syncSession()
+        if (uiState.isLoadingWallet && !force) return
+        walletJob?.cancel()
+        walletJob = sessionScope.launch {
             updateState {
                 it.copy(isLoadingWallet = true, walletError = null)
             }
@@ -392,7 +507,7 @@ class MarketplaceViewModel(
 
     fun openPaymentCheckout(jobId: Int, paymentId: Int) {
         if (uiState.processingPaymentId != null) return
-        viewModelScope.launch {
+        sessionScope.launch {
             updateState {
                 it.copy(
                     processingPaymentId = paymentId,
@@ -405,7 +520,8 @@ class MarketplaceViewModel(
                     it.copy(
                         processingPaymentId = null,
                         checkoutUrl = result.data.checkoutUrl,
-                        paymentMessage = "Checkout de Pagadito abierto."
+                        checkoutPaymentId = paymentId,
+                        paymentMessage = "Abrimos Pagadito para que completés el pago."
                     )
                 }
 
@@ -420,8 +536,27 @@ class MarketplaceViewModel(
     }
 
     fun refreshPayment(paymentId: Int) {
+        refreshPayment(paymentId, silent = false)
+    }
+
+    /**
+     * La persona volvió a ver el trabajo, quizá después de pagar en Pagadito. El backend
+     * es quien consulta el resultado, así que hay que pedírselo.
+     */
+    fun refreshPaymentOnReturn(jobId: Int) {
+        val payment = uiState.jobs.firstOrNull { it.idTrabajo == jobId }?.pago ?: return
+        if (payment.awaitsPagadito) refreshPayment(payment.idPago, silent = true)
+    }
+
+    /** Lo mismo desde Wallet, donde el pago abierto no depende de un trabajo en pantalla. */
+    fun refreshCheckoutPaymentOnReturn() {
+        uiState.checkoutPaymentId?.let { refreshPayment(it, silent = true) }
+    }
+
+    /** [silent]: nadie tocó un botón, así que solo se avisa si el estado cambió. */
+    private fun refreshPayment(paymentId: Int, silent: Boolean) {
         if (uiState.processingPaymentId != null) return
-        viewModelScope.launch {
+        sessionScope.launch {
             updateState {
                 it.copy(
                     processingPaymentId = paymentId,
@@ -431,20 +566,28 @@ class MarketplaceViewModel(
             }
             when (val result = repository.refreshPayment(paymentId)) {
                 is ApiResult.Success -> {
+                    val changed = uiState.paymentStatus(paymentId) != result.data.estadoPago
                     updateState {
-                        it.copy(
+                        it.withPayment(result.data).copy(
                             processingPaymentId = null,
-                            paymentMessage = "Estado del pago actualizado."
+                            checkoutPaymentId = null,
+                            paymentMessage = if (changed || !silent) {
+                                "Estado del pago actualizado."
+                            } else {
+                                null
+                            }
                         )
                     }
-                    loadWallet()
-                    refreshJobs(force = true)
+                    if (changed || !silent) {
+                        loadWallet(force = true)
+                        refreshJobs(force = true)
+                    }
                 }
 
                 is ApiResult.Error -> updateState {
                     it.copy(
                         processingPaymentId = null,
-                        walletError = result.message
+                        walletError = if (silent) null else result.message
                     )
                 }
             }
@@ -458,7 +601,7 @@ class MarketplaceViewModel(
         requestedSolution: String
     ) {
         if (uiState.openingDisputePaymentId != null) return
-        viewModelScope.launch {
+        sessionScope.launch {
             updateState {
                 it.copy(
                     openingDisputePaymentId = paymentId,
@@ -481,7 +624,7 @@ class MarketplaceViewModel(
                             paymentMessage = "Disputa abierta; los fondos quedaron congelados."
                         )
                     }
-                    loadWallet()
+                    loadWallet(force = true)
                 }
 
                 is ApiResult.Error -> updateState {
@@ -496,7 +639,7 @@ class MarketplaceViewModel(
 
     fun confirmCashReceipt(jobId: Int, paymentId: Int) {
         if (uiState.processingPaymentId != null) return
-        viewModelScope.launch {
+        sessionScope.launch {
             updateState {
                 it.copy(
                     processingPaymentId = paymentId,
@@ -560,7 +703,7 @@ class MarketplaceViewModel(
     }
 
     fun uploadStudentVerificationProof(attachment: PendingAttachment) {
-        viewModelScope.launch {
+        sessionScope.launch {
             updateState {
                 it.copy(
                     isUploadingStudentProof = true,
@@ -573,7 +716,7 @@ class MarketplaceViewModel(
                     it.copy(
                         isUploadingStudentProof = false,
                         studentProofMessage =
-                            "Documento enviado. Tu perfil quedo pendiente de revision."
+                            "Documento enviado. Tu perfil quedó pendiente de revisión."
                     )
                 }
 
@@ -592,7 +735,7 @@ class MarketplaceViewModel(
         category: String,
         description: String?
     ) {
-        viewModelScope.launch {
+        sessionScope.launch {
             updateState {
                 it.copy(
                     isReportingTask = true,
@@ -613,7 +756,7 @@ class MarketplaceViewModel(
                         isReportingTask = false,
                         reportedTaskId = taskId,
                         taskReportMessage =
-                            "Reporte enviado. El equipo de moderacion lo revisara."
+                            "Reporte enviado. El equipo de moderación lo revisará."
                     )
                 }
 
@@ -641,7 +784,7 @@ class MarketplaceViewModel(
         if (uiState.isLoadingAdmin || (!force && uiState.adminSummary != null)) {
             return
         }
-        viewModelScope.launch {
+        sessionScope.launch {
             updateState {
                 it.copy(
                     isLoadingAdmin = true,
@@ -680,7 +823,7 @@ class MarketplaceViewModel(
     }
 
     fun cancelTaskAsAdmin(taskId: Int) {
-        viewModelScope.launch {
+        sessionScope.launch {
             updateState {
                 it.copy(
                     adminActionKey = "task:$taskId",
@@ -699,7 +842,7 @@ class MarketplaceViewModel(
                             publicacionesActivas =
                                 (current.adminSummary.publicacionesActivas - 1).coerceAtLeast(0)
                         ),
-                        adminMessage = "Publicacion retirada del marketplace."
+                        adminMessage = "Publicación retirada de T4KASH."
                     )
                 }
 
@@ -719,7 +862,7 @@ class MarketplaceViewModel(
         observation: String?,
         removeTask: Boolean
     ) {
-        viewModelScope.launch {
+        sessionScope.launch {
             updateState {
                 it.copy(
                     adminActionKey = "report:$reportId",
@@ -771,7 +914,7 @@ class MarketplaceViewModel(
                                 }
                         ),
                         adminMessage = if (removeTask) {
-                            "Reporte resuelto y publicacion retirada."
+                            "Reporte resuelto y publicación retirada."
                         } else if (status.equals("RESUELTO", true)) {
                             "Reporte marcado como resuelto."
                         } else {
@@ -795,7 +938,7 @@ class MarketplaceViewModel(
         decision: String,
         resolution: String
     ) {
-        viewModelScope.launch {
+        sessionScope.launch {
             updateState {
                 it.copy(
                     adminActionKey = "dispute:$disputeId",
@@ -817,9 +960,9 @@ class MarketplaceViewModel(
                             it.idDisputa == disputeId
                         },
                         adminMessage = if (decision == "LIBERAR_ESTUDIANTE") {
-                            "Disputa resuelta y desembolso Sandbox confirmado."
+                            "Disputa resuelta y desembolso de prueba confirmado."
                         } else {
-                            "Disputa resuelta y reembolso Sandbox confirmado."
+                            "Disputa resuelta y reembolso de prueba confirmado."
                         }
                     )
                 }
@@ -843,7 +986,7 @@ class MarketplaceViewModel(
         approved: Boolean,
         observation: String?
     ) {
-        viewModelScope.launch {
+        sessionScope.launch {
             updateState {
                 it.copy(
                     adminActionKey = "verification:$userId",
@@ -892,4 +1035,28 @@ class MarketplaceViewModel(
     ) {
         uiState = transform(uiState)
     }
+
+    private companion object {
+        const val SLOW_LOAD_MILLIS = 4_000L
+    }
 }
+
+private val ApiErrorKind.isWorthRetrying: Boolean
+    get() = this == ApiErrorKind.TIMEOUT || this == ApiErrorKind.SERVER_WAKING
+
+private fun List<TaskDto>.withFirst(task: TaskDto): List<TaskDto> =
+    listOf(task) + filterNot { it.idTarea == task.idTarea }
+
+private fun MarketplaceUiState.paymentStatus(paymentId: Int): String? =
+    jobs.firstNotNullOfOrNull { job -> job.pago?.takeIf { it.idPago == paymentId } }
+        ?.estadoPago
+        ?: wallet?.pagos?.firstOrNull { it.idPago == paymentId }?.estadoPago
+
+private fun MarketplaceUiState.withPayment(payment: PaymentDto): MarketplaceUiState = copy(
+    jobs = jobs.map {
+        if (it.pago?.idPago == payment.idPago) it.copy(pago = payment) else it
+    },
+    wallet = wallet?.copy(
+        pagos = wallet.pagos.map { if (it.idPago == payment.idPago) payment else it }
+    )
+)

@@ -60,7 +60,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.dp
 import com.t4kash.app.ui.components.ConnectionErrorState
-import com.t4kash.app.ui.components.EmptyState
 import com.t4kash.app.ui.components.StatusChip
 import com.t4kash.app.ui.components.T4PatternSurface
 import com.t4kash.app.ui.components.T4TopBar
@@ -91,7 +90,7 @@ fun OpportunityDetailScreen(
     onOpenProfile: (String) -> Unit
 ) {
     val state = viewModel.uiState
-    val task = state.tasks.firstOrNull { it.idTarea == taskId }
+    val task = state.taskById(taskId)
     val sessionUser = UserSession.current?.user
     val hasStudentRole = sessionUser?.roles?.contains("ESTUDIANTE") == true
     val latestApplication = state.myApplications
@@ -103,6 +102,7 @@ fun OpportunityDetailScreen(
     }
     val canRetry = latestApplication == null ||
         latestApplication.estadoPostulacion.equals("RECHAZADA", ignoreCase = true) ||
+        latestApplication.estadoPostulacion.equals("RETIRADA", ignoreCase = true) ||
         latestApplication.estadoPostulacion.equals(
             "CANCELADA_LIMITE",
             ignoreCase = true
@@ -126,6 +126,7 @@ fun OpportunityDetailScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(taskId) {
+        viewModel.loadTask(taskId)
         viewModel.loadTaskAttachments(taskId)
         if (hasStudentRole) {
             viewModel.loadMyApplications(force = true)
@@ -209,7 +210,7 @@ fun OpportunityDetailScreen(
                         canRetry &&
                         attemptsAvailable &&
                         activeStudentJobs < 2,
-                    isOwnedTask = task.idCliente == UserSession.requireUserId(),
+                    isOwnedTask = task.idCliente == sessionUser?.id,
                     hasStudentRole = hasStudentRole,
                     applicationLabel = applicationLabel
                 )
@@ -217,7 +218,22 @@ fun OpportunityDetailScreen(
         }
     ) { innerPadding ->
         when {
-            state.isLoading -> {
+            task == null && state.taskError != null -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    ConnectionErrorState(
+                        message = state.taskError,
+                        onRetry = { viewModel.loadTask(taskId) }
+                    )
+                }
+            }
+
+            task == null -> {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -228,36 +244,6 @@ fun OpportunityDetailScreen(
                     CircularProgressIndicator()
                     Spacer(modifier = Modifier.height(12.dp))
                     Text("Cargando detalle...")
-                }
-            }
-
-            state.errorMessage != null -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    ConnectionErrorState(
-                        message = state.errorMessage,
-                        onRetry = viewModel::refresh
-                    )
-                }
-            }
-
-            task == null -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    EmptyState(
-                        title = "Oportunidad no encontrada",
-                        message = "La tarea seleccionada ya no esta disponible o no se pudo sincronizar."
-                    )
                 }
             }
 

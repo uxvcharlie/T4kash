@@ -13,12 +13,24 @@ import com.t4kash.app.ui.model.ReportDto
 import com.t4kash.app.ui.model.QuickTaskDto
 import com.t4kash.app.ui.model.WalletDto
 import com.t4kash.app.ui.model.PaymentDisputeDto
+import com.t4kash.app.ui.service.ApiErrorKind
 
 data class MarketplaceUiState(
     val isLoading: Boolean = false,
     val categories: List<CategoryDto> = emptyList(),
     val tasks: List<TaskDto> = emptyList(),
     val errorMessage: String? = null,
+    val errorKind: ApiErrorKind? = null,
+    /** La primera carga está tardando: probablemente el servidor estaba apagado. */
+    val isWakingServer: Boolean = false,
+    /** Todas las publicaciones de la cuenta, en cualquier estado y con ubicación exacta. */
+    val myTasks: List<TaskDto> = emptyList(),
+    val isLoadingMyTasks: Boolean = false,
+    val myTasksError: String? = null,
+    /** Tareas pedidas por id: [tasks] solo trae las últimas publicadas. */
+    val openedTasks: Map<Int, TaskDto> = emptyMap(),
+    val loadingTaskId: Int? = null,
+    val taskError: String? = null,
     val isPublishing: Boolean = false,
     val publishError: String? = null,
     val publishedTask: TaskDto? = null,
@@ -28,6 +40,9 @@ data class MarketplaceUiState(
     val myApplications: List<ApplicationDto> = emptyList(),
     val isLoadingMyApplications: Boolean = false,
     val myApplicationsError: String? = null,
+    val withdrawingApplicationId: Int? = null,
+    val withdrawError: String? = null,
+    val withdrawMessage: String? = null,
     val managedTaskId: Int? = null,
     val loadedApplicationsTaskId: Int? = null,
     val applications: List<ApplicationDto> = emptyList(),
@@ -38,6 +53,9 @@ data class MarketplaceUiState(
     val jobs: List<JobDto> = emptyList(),
     val isLoadingJobs: Boolean = false,
     val jobsError: String? = null,
+    val cancellingJobId: Int? = null,
+    val jobCancelError: String? = null,
+    val jobCancelMessage: String? = null,
     val managedJobId: Int? = null,
     val loadedDeliveriesJobId: Int? = null,
     val deliveries: List<DeliveryDto> = emptyList(),
@@ -92,6 +110,8 @@ data class MarketplaceUiState(
     val walletError: String? = null,
     val processingPaymentId: Int? = null,
     val checkoutUrl: String? = null,
+    /** Pago que se abrió en Pagadito y del que falta saber el resultado. */
+    val checkoutPaymentId: Int? = null,
     val paymentMessage: String? = null,
     val openingDisputePaymentId: Int? = null,
     val quickTasks: List<QuickTaskDto> = emptyList(),
@@ -99,4 +119,22 @@ data class MarketplaceUiState(
     val quickTasksError: String? = null,
     val claimingQuickTaskId: Int? = null,
     val claimedQuickJob: JobDto? = null
-)
+) {
+    /** Busca primero donde la tarea viene completa; la lista pública puede ocultar la ubicación. */
+    fun taskById(taskId: Int?): TaskDto? =
+        myTasks.firstOrNull { it.idTarea == taskId }
+            ?: openedTasks[taskId]
+            ?: tasks.firstOrNull { it.idTarea == taskId }
+
+    /** Cambia la tarea en todos los lugares donde está cargada. */
+    internal fun mapTask(taskId: Int, transform: (TaskDto) -> TaskDto): MarketplaceUiState {
+        fun List<TaskDto>.changed() = map { if (it.idTarea == taskId) transform(it) else it }
+        return copy(
+            tasks = tasks.changed(),
+            myTasks = myTasks.changed(),
+            openedTasks = openedTasks.mapValues { (id, task) ->
+                if (id == taskId) transform(task) else task
+            }
+        )
+    }
+}

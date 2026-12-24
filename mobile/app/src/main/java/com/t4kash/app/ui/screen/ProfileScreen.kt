@@ -96,7 +96,7 @@ fun ProfileScreen(
         user.universityName != null &&
             user.roles.none { it.equals("ESTUDIANTE", ignoreCase = true) }
     val isAdmin = user.roles.any { it.equals("ADMIN", ignoreCase = true) }
-    val ownTasks = viewModel.uiState.tasks.filter { it.idCliente == user.id }
+    val ownTasks = viewModel.uiState.myTasks
     val activeTasks = ownTasks.count {
         it.estadoTarea.equals("PUBLICADA", ignoreCase = true)
     }
@@ -104,11 +104,10 @@ fun ProfileScreen(
         it.estadoTarea.equals("ASIGNADA", ignoreCase = true)
     }
     val relatedJobs = viewModel.uiState.jobs.count { job ->
-        job.idEstudiante == user.id ||
-            ownTasks.any { it.idTarea == job.idTarea }
+        job.isStudent(user.id) || job.isClient(user.id)
     }
     val completedJobs = viewModel.uiState.jobs.count { job ->
-        (job.idEstudiante == user.id || ownTasks.any { it.idTarea == job.idTarea }) &&
+        (job.isStudent(user.id) || job.isClient(user.id)) &&
             job.estadoTrabajo.equals("FINALIZADO", ignoreCase = true)
     }
 
@@ -182,6 +181,7 @@ fun ProfileScreen(
 
     LaunchedEffect(Unit) {
         viewModel.refreshJobs()
+        viewModel.loadMyTasks()
     }
 
     Scaffold(

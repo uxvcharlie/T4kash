@@ -107,7 +107,7 @@ fun PostTaskScreen(
     currentRoute: String = Routes.POST,
     viewModel: MarketplaceViewModel,
     onNavigate: (String) -> Unit,
-    onTaskPublished: () -> Unit,
+    onTaskPublished: (Int) -> Unit,
     editTaskId: Int? = null,
     onBack: (() -> Unit)? = null
 ) {
@@ -115,7 +115,7 @@ fun PostTaskScreen(
     val focusManager = LocalFocusManager.current
     val uiState = viewModel.uiState
     val editingTask = editTaskId?.let { id ->
-        uiState.tasks.firstOrNull { it.idTarea == id }
+        uiState.taskById(id)
     }
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
@@ -213,10 +213,10 @@ fun PostTaskScreen(
         }
     }
 
-    fun finishPublication() {
+    fun finishPublication(taskId: Int) {
         viewModel.clearAttachmentFeedback()
         viewModel.clearPublishFeedback()
-        onTaskPublished()
+        onTaskPublished(taskId)
     }
 
     LaunchedEffect(
@@ -232,9 +232,9 @@ fun PostTaskScreen(
             uiState.updatedTask
         } ?: return@LaunchedEffect
         when {
-            pendingAttachments.isEmpty() -> finishPublication()
+            pendingAttachments.isEmpty() -> finishPublication(savedTask.idTarea)
             uiState.attachmentsUploadedTaskId == savedTask.idTarea ->
-                finishPublication()
+                finishPublication(savedTask.idTarea)
             !uiState.isUploadingAttachments && uiState.attachmentsError == null ->
                 viewModel.uploadTaskAttachments(
                     savedTask.idTarea,
@@ -246,6 +246,7 @@ fun PostTaskScreen(
     LaunchedEffect(Unit) {
         viewModel.clearAttachmentFeedback()
         viewModel.clearPublishFeedback()
+        if (editTaskId != null && editingTask == null) viewModel.loadTask(editTaskId)
     }
 
     if (showLocationPicker) {
@@ -848,7 +849,11 @@ fun PostTaskScreen(
                                     Text("Reintentar")
                                 }
                                 Button(
-                                    onClick = ::finishPublication,
+                                    onClick = {
+                                        (uiState.publishedTask ?: uiState.updatedTask)?.let {
+                                            finishPublication(it.idTarea)
+                                        }
+                                    },
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Text("Continuar")

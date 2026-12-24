@@ -71,7 +71,7 @@ fun ApplicationManagementScreen(
     onOpenProfile: (String) -> Unit
 ) {
     val state = viewModel.uiState
-    val task = state.tasks.firstOrNull { it.idTarea == taskId }
+    val task = state.taskById(taskId)
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedFilterName by rememberSaveable {
         mutableStateOf(ApplicationFilter.ALL.name)
@@ -79,6 +79,7 @@ fun ApplicationManagementScreen(
     var pendingDecision by remember { mutableStateOf<ApplicationDecision?>(null) }
 
     LaunchedEffect(taskId) {
+        if (task == null) viewModel.loadTask(taskId)
         viewModel.loadApplications(taskId)
     }
 

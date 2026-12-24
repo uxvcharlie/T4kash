@@ -10,8 +10,9 @@ import com.t4kash.app.ui.model.MessageDto
 import com.t4kash.app.ui.model.NotificationDto
 import com.t4kash.app.ui.repository.CommunicationRepository
 import com.t4kash.app.ui.service.ApiResult
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 data class CommunicationUiState(
     val conversations: List<ConversationDto> = emptyList(),
@@ -34,16 +35,24 @@ data class CommunicationUiState(
 
 class CommunicationViewModel(
     private val repository: CommunicationRepository =
-        CommunicationRepository()
+        CommunicationRepository(),
+    scope: CoroutineScope? = null,
+    currentUserId: () -> Int? = connectedUserId
 ) : ViewModel() {
     var uiState by mutableStateOf(CommunicationUiState())
         private set
+
+    private val sessionScope = SessionScope(scope ?: viewModelScope, currentUserId) {
+        uiState = CommunicationUiState()
+    }
     private var overviewJob: Job? = null
     private var messageLoadJob: Job? = null
 
-    fun refreshOverview() {
-        if (overviewJob?.isActive == true) return
-        overviewJob = viewModelScope.launch {
+    fun refreshOverview(force: Boolean = false) {
+        syncSession()
+        if (!force && overviewJob?.isActive == true) return
+        overviewJob?.cancel()
+        overviewJob = sessionScope.launch {
             uiState = uiState.copy(
                 isLoadingOverview = true,
                 overviewError = null
@@ -68,6 +77,25 @@ class CommunicationViewModel(
         }
     }
 
+    /**
+     * Mantiene al día la conversación hasta que se cancele. La pantalla la llama solo
+     * mientras se ve, para no consultar en segundo plano.
+     */
+    suspend fun watchConversation(
+        conversationId: Int,
+        intervalMillis: Long = POLLING_INTERVAL_MILLIS
+    ) {
+        loadMessages(
+            conversationId,
+            silent = uiState.messages.any { it.idConversacion == conversationId }
+        )
+        while (true) {
+            delay(intervalMillis)
+            loadMessages(conversationId, silent = true)
+        }
+    }
+
+    /** [silent]: actualización automática, sin indicador ni error sobre lo que ya se ve. */
     fun loadMessages(
         conversationId: Int,
         silent: Boolean = false
@@ -76,11 +104,11 @@ class CommunicationViewModel(
             messageLoadJob?.cancel()
         }
         if (messageLoadJob?.isActive == true) return
-        messageLoadJob = viewModelScope.launch {
+        messageLoadJob = sessionScope.launch {
             uiState = uiState.copy(
                 activeConversationId = conversationId,
                 isLoadingMessages = !silent,
-                messageError = null
+                messageError = if (silent) uiState.messageError else null
             )
             when (val result = repository.loadMessages(conversationId)) {
                 is ApiResult.Success -> {
@@ -104,7 +132,7 @@ class CommunicationViewModel(
                     if (uiState.activeConversationId != conversationId) return@launch
                     uiState = uiState.copy(
                         isLoadingMessages = false,
-                        messageError = result.message
+                        messageError = if (silent) uiState.messageError else result.message
                     )
                 }
             }
@@ -117,7 +145,7 @@ class CommunicationViewModel(
             return
         }
         messageLoadJob?.cancel()
-        viewModelScope.launch {
+        sessionScope.launch {
             uiState = uiState.copy(
                 isSending = true,
                 messageError = null,
@@ -164,7 +192,7 @@ class CommunicationViewModel(
         } ?: return
         if (current.leida) return
 
-        viewModelScope.launch {
+        sessionScope.launch {
             when (val result = repository.markNotificationRead(notificationId)) {
                 is ApiResult.Success -> {
                     uiState = uiState.copy(
@@ -187,7 +215,7 @@ class CommunicationViewModel(
 
     fun markAllNotificationsRead() {
         if (uiState.unreadNotifications == 0) return
-        viewModelScope.launch {
+        sessionScope.launch {
             when (val result = repository.markAllNotificationsRead()) {
                 is ApiResult.Success -> {
                     uiState = uiState.copy(
@@ -208,9 +236,10 @@ class CommunicationViewModel(
         uiState = uiState.copy(sentMessageId = null)
     }
 
-    fun clearSession() {
-        overviewJob?.cancel()
-        messageLoadJob?.cancel()
-        uiState = CommunicationUiState()
+    /** Borra los datos si la cuenta conectada ya no es la que los cargó. */
+    fun syncSession() = sessionScope.sync()
+
+    private companion object {
+        const val POLLING_INTERVAL_MILLIS = 5_000L
     }
 }

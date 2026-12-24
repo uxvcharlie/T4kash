@@ -8,7 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.t4kash.app.ui.model.IdentityVerificationStatusDto
 import com.t4kash.app.ui.repository.IdentityVerificationRepository
 import com.t4kash.app.ui.service.ApiResult
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
 
 data class IdentityVerificationUiState(
     val status: IdentityVerificationStatusDto? = null,
@@ -21,14 +21,21 @@ data class IdentityVerificationUiState(
 
 class IdentityVerificationViewModel(
     private val repository: IdentityVerificationRepository =
-        IdentityVerificationRepository()
+        IdentityVerificationRepository(),
+    scope: CoroutineScope? = null,
+    currentUserId: () -> Int? = connectedUserId
 ) : ViewModel() {
     var uiState by mutableStateOf(IdentityVerificationUiState())
         private set
 
+    private val sessionScope = SessionScope(scope ?: viewModelScope, currentUserId) {
+        uiState = IdentityVerificationUiState()
+    }
+
     fun load(force: Boolean = false) {
+        syncSession()
         if (uiState.isLoading || (!force && uiState.status != null)) return
-        viewModelScope.launch {
+        sessionScope.launch {
             uiState = uiState.copy(isLoading = true, errorMessage = null)
             when (val result = repository.getStatus()) {
                 is ApiResult.Success -> uiState = uiState.copy(
@@ -46,7 +53,7 @@ class IdentityVerificationViewModel(
 
     fun start() {
         if (uiState.isStarting) return
-        viewModelScope.launch {
+        sessionScope.launch {
             uiState = uiState.copy(isStarting = true, errorMessage = null)
             when (val result = repository.startSession()) {
                 is ApiResult.Success -> {
@@ -69,7 +76,7 @@ class IdentityVerificationViewModel(
 
     fun refresh() {
         if (uiState.isRefreshing) return
-        viewModelScope.launch {
+        sessionScope.launch {
             uiState = uiState.copy(isRefreshing = true, errorMessage = null)
             when (val result = repository.refreshStatus()) {
                 is ApiResult.Success -> uiState = uiState.copy(
@@ -97,7 +104,6 @@ class IdentityVerificationViewModel(
         }
     }
 
-    fun clearSession() {
-        uiState = IdentityVerificationUiState()
-    }
+    /** Borra los datos si la cuenta conectada ya no es la que los cargó. */
+    fun syncSession() = sessionScope.sync()
 }

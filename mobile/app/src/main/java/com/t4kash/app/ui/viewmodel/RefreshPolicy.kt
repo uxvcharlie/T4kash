@@ -2,6 +2,7 @@ package com.t4kash.app.ui.viewmodel
 
 internal enum class RefreshTarget {
     HOME,
+    MY_TASKS,
     JOBS
 }
 
@@ -16,11 +17,12 @@ internal class RefreshPolicy(
         force: Boolean,
         isLoading: Boolean
     ): Boolean {
-        if (isLoading) {
-            return false
-        }
+        // Quien fuerza reinicia la carga: Reintentar no puede quedar esperando a la anterior.
         if (force) {
             return true
+        }
+        if (isLoading) {
+            return false
         }
         val lastRefresh = lastSuccessfulRefresh[target] ?: return true
         return currentTimeMillis() - lastRefresh >= maxAgeMillis
@@ -28,6 +30,10 @@ internal class RefreshPolicy(
 
     fun markSuccessful(target: RefreshTarget) {
         lastSuccessfulRefresh[target] = currentTimeMillis()
+    }
+
+    fun clear() {
+        lastSuccessfulRefresh.clear()
     }
 
     private companion object {
