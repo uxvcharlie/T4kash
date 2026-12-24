@@ -3,12 +3,12 @@ import type { ReactNode } from "react";
 type Variant = "lime" | "ink" | "violet" | "ghost" | "ghost-light";
 
 const BASE =
-  "group inline-flex shrink-0 items-center gap-3 rounded-[var(--radius-pill)] px-6 py-3.5 " +
+  "group inline-flex shrink-0 items-center justify-center gap-3 rounded-[var(--radius-pill)] px-6 py-3.5 " +
   "text-[0.82rem] font-semibold uppercase tracking-[0.14em] transition-transform duration-200 " +
   "ease-[var(--ease-out-soft)] hover:-translate-y-0.5 active:translate-y-0";
 
 const VARIANTS: Record<Variant, string> = {
-  lime: "bg-lime text-ink hover:bg-[#d3ff97]",
+  lime: "bg-lime text-ink hover:bg-[#d0ff96]",
   ink: "bg-ink text-white hover:bg-[#2b2b2b]",
   violet: "bg-violet text-white hover:bg-[#6a5eff]",
   ghost: "border-2 border-ink/25 text-ink hover:border-ink hover:bg-ink hover:text-white",

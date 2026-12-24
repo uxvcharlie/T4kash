@@ -7,10 +7,14 @@ export function Eyebrow({
   className = "",
 }: {
   children: ReactNode;
-  tone?: "ink" | "light";
+  tone?: "ink" | "light" | "black";
   className?: string;
 }) {
-  const border = tone === "ink" ? "border-ink/30 text-ink" : "border-white/35 text-white";
+  const border = {
+    ink: "border-ink/30 text-ink",
+    light: "border-white/35 text-white",
+    black: "border-black/40 text-black",
+  }[tone];
   return (
     <span
       className={`inline-flex items-center rounded-[var(--radius-pill)] border-2 ${border} px-4 py-1.5 font-display text-[0.68rem] tracking-[0.16em] ${className}`}

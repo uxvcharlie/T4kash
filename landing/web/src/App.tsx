@@ -1,20 +1,25 @@
+import { useEffect } from "react";
 import { Navbar } from "./layouts/Navbar";
 import { Footer } from "./layouts/Footer";
 import { Hero } from "./sections/Hero";
 import { Problem } from "./sections/Problem";
 import { Solution } from "./sections/Solution";
-import { Students } from "./sections/Students";
-import { Employers } from "./sections/Employers";
+import { Payments } from "./sections/Payments";
+import { Audiences } from "./sections/Audiences";
 import { QuickTasks } from "./sections/QuickTasks";
 import { Security } from "./sections/Security";
 import { ProductShowcase } from "./sections/ProductShowcase";
 import { Network } from "./sections/Network";
-import { Journey } from "./sections/Journey";
-import { Technology } from "./sections/Technology";
 import { Comparison } from "./sections/Comparison";
 import { CTA } from "./sections/CTA";
 
 export default function App() {
+  // Al llegar desde privacidad o términos con un ancla, el navegador la busca antes de que
+  // React pinte las secciones y se queda arriba.
+  useEffect(() => {
+    document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ behavior: "instant" });
+  }, []);
+
   return (
     <>
       <Navbar />
@@ -22,14 +27,12 @@ export default function App() {
         <Hero />
         <Problem />
         <Solution />
-        <Students />
-        <Employers />
+        <Payments />
+        <Audiences />
         <QuickTasks />
         <Security />
         <ProductShowcase />
         <Network />
-        <Journey />
-        <Technology />
         <Comparison />
         <CTA />
       </main>

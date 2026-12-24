@@ -66,7 +66,7 @@ function shape({ c, r, k, f, w = 1, h = 1 }: Cell, i: number) {
   }
 }
 
-const LIME = "#c1ff72";
+const LIME = "#b9ff66";
 const VIOLET = "#5749fd";
 const BLUE = "#0a74ff";
 

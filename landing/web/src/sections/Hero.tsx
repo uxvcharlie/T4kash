@@ -1,6 +1,7 @@
 import { Button } from "../components/Button";
 import { Eyebrow, Phone } from "../components/Ui";
 import { BlockPattern } from "../components/Pattern";
+import { CONTACT } from "../data/site";
 import shotInicio from "../assets/shots/inicio.webp";
 
 export function Hero() {
@@ -20,26 +21,31 @@ export function Hero() {
           </Eyebrow>
 
           <h1 className="mt-7 text-[clamp(2.7rem,9vw,5.6rem)]">
-            Trabaja a tu ritmo.
+            Trabajá a tu ritmo.
             <br />
-            Crece a <span className="text-lime">tu manera</span>.
+            Crecé a <span className="text-lime">tu manera</span>.
           </h1>
 
           <p className="mt-7 max-w-xl text-[1.05rem] leading-relaxed text-white/70 sm:text-lg">
-            Conectá con microtrabajos que se adaptan a tu tiempo, generá ingresos y ganá experiencia
-            sin poner tus estudios en segundo plano.
+            Encontrá microtrabajos que encajan con tu horario de clases, proponé tu monto y cobrá con
+            pago protegido.
           </p>
 
-          <div className="mt-9 flex flex-col gap-3 sm:flex-row sm:items-center">
-            <Button href="#producto" variant="lime">
-              Explorar oportunidades
+          <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+            <Button href="#demo" variant="lime">
+              Ver la demo
             </Button>
-            <Button href="#como-funciona" variant="ghost-light">
-              Descubrir cómo funciona
+            <Button href={CONTACT.access} variant="ghost-light">
+              Pedir acceso
             </Button>
           </div>
 
-          <dl className="mt-12 grid max-w-lg grid-cols-3 gap-px overflow-hidden rounded-2xl border border-white/12 bg-white/12">
+          <p className="mt-5 max-w-xl leading-relaxed text-white/80">
+            <strong className="font-semibold text-white">En evaluación, solo para Android.</strong>{" "}
+            Todavía no hay descarga pública y los pagos con tarjeta son de prueba.
+          </p>
+
+          <dl className="mt-9 grid max-w-lg grid-cols-3 gap-px overflow-hidden rounded-2xl border border-white/12 bg-white/12">
             {[
               { k: "Remoto, presencial o híbrido", v: "3" },
               { k: "Categorías en el catálogo", v: "24" },
@@ -49,7 +55,7 @@ export function Hero() {
                 <dt className="sr-only">{s.k}</dt>
                 <dd>
                   <span className="block font-display text-2xl text-lime sm:text-3xl">{s.v}</span>
-                  <span className="mt-2 block text-[0.72rem] leading-snug text-white/55">{s.k}</span>
+                  <span className="mt-2 block text-[0.72rem] leading-snug text-white/65">{s.k}</span>
                 </dd>
               </div>
             ))}
