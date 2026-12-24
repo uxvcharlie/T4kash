@@ -354,12 +354,7 @@ public class PaymentService {
             throw new ResourceConflictException("Este trabajo fue cancelado, así que ya no se puede pagar.");
         }
         if (!RETRYABLE_STATES.contains(payment.getEstadoPago())) {
-            throw new ResourceConflictException("Este pago ya fue procesado o esta siendo verificado.");
-        }
-        if (PAYMENT_PENDING.equals(payment.getEstadoPago())
-                && payment.getFechaExpiracion() != null
-                && payment.getFechaExpiracion().isAfter(LocalDateTime.now())) {
-            throw new ResourceConflictException(OPEN_CHECKOUT_MESSAGE);
+            throw new ResourceConflictException("Este pago ya fue procesado o está siendo verificado.");
         }
     }
 

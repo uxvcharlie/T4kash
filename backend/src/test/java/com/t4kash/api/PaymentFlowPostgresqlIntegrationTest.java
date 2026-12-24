@@ -224,6 +224,23 @@ class PaymentFlowPostgresqlIntegrationTest {
         assertThat(column(job, "referencia_proveedor")).isEqualTo(token);
     }
 
+    /** Volver de Pagadito sin pagar no puede dejar al cliente esperando a que venza el enlace. */
+    @Test
+    void leavingPagaditoWithoutPayingGivesTheSameLinkAgain() throws Exception {
+        Job job = pendingJob();
+        checkout(job).andExpect(status().isOk());
+        String token = column(job, "referencia_proveedor");
+        providerReports(token, "REGISTERED");
+        org.mockito.Mockito.clearInvocations(pagaditoClient);
+
+        checkout(job)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.checkoutUrl").value(org.hamcrest.Matchers.endsWith(token)));
+
+        verify(pagaditoClient, never()).checkout(any(), any(), any(), any());
+        assertThat(column(job, "referencia_proveedor")).isEqualTo(token);
+    }
+
     @Test
     void simultaneousCheckoutsDeliverASingleLinkWithoutHoldingAConnection() throws Exception {
         Job job = pendingJob();
