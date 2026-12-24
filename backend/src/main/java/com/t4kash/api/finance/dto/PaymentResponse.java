@@ -32,12 +32,8 @@ public record PaymentResponse(
         boolean puedePagar
 ) {
     public static PaymentResponse fromEntity(Pago pago, Integer currentUserId) {
-        boolean activeCheckout = "PENDIENTE_PAGO".equals(pago.getEstadoPago())
-                && pago.getFechaExpiracion() != null
-                && pago.getFechaExpiracion().isAfter(LocalDateTime.now());
         boolean payable = pago.getIdCliente().equals(currentUserId)
                 && "PAGADITO".equals(pago.getMetodoPago())
-                && !activeCheckout
                 && switch (pago.getEstadoPago()) {
                     case "PENDIENTE_PAGO", "PAGO_FALLIDO", "PAGO_CANCELADO",
                             "PAGO_EXPIRADO", "PAGO_REVOCADO" -> true;
