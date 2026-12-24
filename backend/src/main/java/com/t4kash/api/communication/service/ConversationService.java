@@ -5,6 +5,7 @@ import com.t4kash.api.communication.dto.CreateMessageRequest;
 import com.t4kash.api.communication.dto.MessageResponse;
 import com.t4kash.api.communication.entity.Conversacion;
 import com.t4kash.api.communication.entity.Mensaje;
+import com.t4kash.api.communication.entity.TipoNotificacion;
 import com.t4kash.api.communication.repository.ConversacionRepository;
 import com.t4kash.api.communication.repository.MensajeRepository;
 import com.t4kash.api.config.PaginationSupport;
@@ -228,7 +229,9 @@ public class ConversationService {
         notificationService.create(
                 recipientId,
                 "Nuevo mensaje de " + fullName(sender),
-                task.getTitulo() + ": " + preview(saved.getContenido())
+                task.getTitulo() + ": " + preview(saved.getContenido()),
+                TipoNotificacion.CHAT,
+                conversationId
         );
         return toMessageResponse(saved, currentUserId);
     }

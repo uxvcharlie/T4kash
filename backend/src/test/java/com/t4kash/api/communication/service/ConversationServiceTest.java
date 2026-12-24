@@ -4,6 +4,7 @@ import com.t4kash.api.communication.dto.CreateMessageRequest;
 import com.t4kash.api.communication.dto.MessageResponse;
 import com.t4kash.api.communication.entity.Conversacion;
 import com.t4kash.api.communication.entity.Mensaje;
+import com.t4kash.api.communication.entity.TipoNotificacion;
 import com.t4kash.api.communication.repository.ConversacionRepository;
 import com.t4kash.api.communication.repository.MensajeRepository;
 import com.t4kash.api.exception.ForbiddenOperationException;
@@ -111,7 +112,9 @@ class ConversationServiceTest {
         verify(notificationService).create(
                 2,
                 "Nuevo mensaje de Ana Cliente",
-                "Diseno de afiche: Ya puedes iniciar."
+                "Diseno de afiche: Ya puedes iniciar.",
+                TipoNotificacion.CHAT,
+                40
         );
     }
 

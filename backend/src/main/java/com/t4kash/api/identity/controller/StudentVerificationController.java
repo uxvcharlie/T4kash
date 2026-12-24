@@ -69,9 +69,12 @@ public class StudentVerificationController {
     @GetMapping("/pending")
     @Operation(summary = "Listar validaciones pendientes")
     public List<StudentVerificationResponse> listPending(
-            @CurrentUser(role = "ADMIN") AuthenticatedUserResponse admin
+            @CurrentUser(role = "ADMIN") AuthenticatedUserResponse admin,
+            @RequestParam(defaultValue = "0") int page,
+            // 100 es el tope: quien no pagina recibe todo lo que se puede pedir de una vez.
+            @RequestParam(defaultValue = "100") int size
     ) {
-        return verificationService.listPending();
+        return verificationService.listPending(page, size);
     }
 
     @PostMapping("/{userId}/approve")

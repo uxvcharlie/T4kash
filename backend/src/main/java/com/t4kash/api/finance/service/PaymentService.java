@@ -3,6 +3,7 @@ package com.t4kash.api.finance.service;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.t4kash.api.communication.entity.TipoNotificacion;
 import com.t4kash.api.communication.service.NotificationService;
 import com.t4kash.api.config.PaginationSupport;
 import com.t4kash.api.exception.ForbiddenOperationException;
@@ -57,6 +58,8 @@ public class PaymentService {
     public static final String PAYMENT_RELEASED = "PAGO_LIBERADO";
     public static final String PAYMENT_DISPUTED = "EN_DISPUTA";
     public static final String PAYMENT_REFUNDED = "REEMBOLSADO";
+    /** El trabajo se cancelo sin pagar. PAGO_CANCELADO es otra cosa: un enlace que cerro Pagadito. */
+    public static final String PAYMENT_CANCELLED = "CANCELADO";
     public static final String EXTERNAL_PENDING = "PAGO_EXTERNO_PENDIENTE";
     public static final String EXTERNAL_CONFIRMED = "PAGO_EXTERNO_CONFIRMADO";
     public static final String JOB_CASH_CONFIRMATION_PENDING = "PAGO_EFECTIVO_PENDIENTE";
@@ -67,6 +70,11 @@ public class PaymentService {
     );
     private static final Set<String> TERMINAL_PROVIDER_STATES = Set.of(
             "PAGO_FALLIDO", "PAGO_CANCELADO", "PAGO_EXPIRADO", "PAGO_REVOCADO"
+    );
+    /** Estados en los que nadie puso dinero todavia. */
+    private static final Set<String> UNPAID_STATES = Set.of(
+            PAYMENT_PENDING, "PAGO_REGISTRADO", "PAGO_FALLIDO", "PAGO_CANCELADO", "PAGO_EXPIRADO",
+            "PAGO_REVOCADO", EXTERNAL_PENDING
     );
     /** El cliente ya pago: otro COMPLETED de un enlace distinto es un cobro de mas. */
     private static final Set<String> CONFIRMED_STATES = Set.of(
@@ -342,6 +350,9 @@ public class PaymentService {
         if (!METHOD_PAGADITO.equals(payment.getMetodoPago())) {
             throw new ResourceConflictException("Este trabajo fue acordado con pago en efectivo.");
         }
+        if (PAYMENT_CANCELLED.equals(payment.getEstadoPago())) {
+            throw new ResourceConflictException("Este trabajo fue cancelado, así que ya no se puede pagar.");
+        }
         if (!RETRYABLE_STATES.contains(payment.getEstadoPago())) {
             throw new ResourceConflictException("Este pago ya fue procesado o esta siendo verificado.");
         }
@@ -442,6 +453,59 @@ public class PaymentService {
         return PaymentResponse.fromEntity(
                 applyStatusOfToken(token, providerStatus, "STATUS_REFRESH:" + token),
                 currentUserId
+        );
+    }
+
+    /**
+     * Pregunta a Pagadito por el enlace vigente antes de cancelar: si el cliente acaba de
+     * pagar y el webhook no llego, el pago se aplica y {@link #cancelUnpaid} lo rechaza. Si
+     * Pagadito no responde se sigue igual, porque un cobro tardio queda para devolver.
+     */
+    public void syncBeforeCancelling(Integer currentUserId, Integer jobId) {
+        Pago payment = paymentRepository.findByIdTrabajo(jobId).orElse(null);
+        if (payment == null) {
+            return;
+        }
+        requireParticipant(payment, currentUserId);
+        String token = payment.getReferenciaProveedor();
+        if (token == null || !UNPAID_STATES.contains(payment.getEstadoPago())) {
+            return;
+        }
+        try {
+            PagaditoClient.TransactionStatus status = pagaditoClient.getStatus(token);
+            if (Set.of("COMPLETED", "VERIFYING").contains(status.status())) {
+                applyStatusOfToken(token, status, "CANCEL_CHECK:" + token);
+            }
+        } catch (PaymentProviderException exception) {
+            LOGGER.warn(
+                    "No se pudo consultar el pago {} en Pagadito antes de cancelar: {}",
+                    payment.getIdPago(),
+                    exception.getMessage()
+            );
+        }
+    }
+
+    /** Cancela un pago que quien llama ya bloqueo, solo si el dinero no se movio. */
+    @Transactional
+    public void cancelUnpaid(Pago payment) {
+        if (!UNPAID_STATES.contains(payment.getEstadoPago())) {
+            throw new ResourceConflictException("PAGO_EN_VERIFICACION".equals(payment.getEstadoPago())
+                    ? "Pagadito está verificando el pago de este trabajo. Esperá el resultado."
+                    : "El pago de este trabajo ya se hizo, así que no se puede cancelar.");
+        }
+        payment.setEstadoPago(PAYMENT_CANCELLED);
+        payment.setFechaExpiracion(null);
+        payment.setFechaActualizacion(LocalDateTime.now());
+        paymentRepository.save(payment);
+        recordMovement(
+                payment,
+                payment.getIdCliente(),
+                "PAGO_CANCELADO",
+                "NINGUNO",
+                payment.getMontoTotalCliente(),
+                "Pago cancelado junto con el trabajo #" + payment.getIdTrabajo(),
+                "PAYMENT_CANCELLED:" + payment.getUuidPago(),
+                null
         );
     }
 
@@ -704,7 +768,9 @@ public class PaymentService {
         notificationService.create(
                 payment.getIdCliente(),
                 "Pago en efectivo confirmado",
-                "El estudiante confirmo el pago del trabajo #" + jobId + "."
+                "El estudiante confirmó el pago del trabajo #" + jobId + ".",
+                TipoNotificacion.PAGO,
+                jobId
         );
         return PaymentResponse.fromEntity(payment, currentUserId);
     }
@@ -741,7 +807,8 @@ public class PaymentService {
     /**
      * COMPLETED significa que el cliente ya puso el dinero, asi que nunca se descarta:
      * confirma el pago aunque llegue tarde o por un enlace reemplazado, y si el pago
-     * ya estaba confirmado por otro enlace queda anotado para devolverlo.
+     * ya estaba confirmado por otro enlace, o el trabajo se cancelo sin pagar, queda
+     * anotado para devolverlo.
      */
     private void applyCompletedCharge(
             Pago payment,
@@ -749,37 +816,51 @@ public class PaymentService {
             String providerReference,
             String idempotencyKey
     ) {
-        if (!CONFIRMED_STATES.contains(payment.getEstadoPago())) {
+        boolean cancelled = PAYMENT_CANCELLED.equals(payment.getEstadoPago());
+        if (!cancelled && !CONFIRMED_STATES.contains(payment.getEstadoPago())) {
             payment.setReferenciaComercio(attempt.getReferenciaComercio());
             payment.setReferenciaProveedor(attempt.getReferenciaProveedor());
             confirmProtectedPayment(payment, providerReference, idempotencyKey);
             payment.setFechaActualizacion(LocalDateTime.now());
             return;
         }
-        if (isCurrentAttempt(payment, attempt)
-                || !ledgerService.registerDuplicateCharge(payment, attempt)) {
+        if (!cancelled && isCurrentAttempt(payment, attempt)) {
+            return;
+        }
+        String reason = cancelled
+                ? "Cobro recibido después de cancelar el trabajo."
+                : "Cobro repetido del cliente. El pago del trabajo no cambia.";
+        if (!ledgerService.registerChargeToRefund(payment, attempt, reason)) {
             return;
         }
         LOGGER.warn(
-                "Cobro repetido en el pago {} (intento {}): hay un reembolso pendiente de devolver.",
+                "Cobro {} en el pago {} (intento {}): hay un reembolso pendiente de devolver.",
+                cancelled ? "posterior a la cancelacion" : "repetido",
                 payment.getIdPago(),
                 attempt.getIdIntento()
         );
         recordMovement(
                 payment,
                 payment.getIdCliente(),
-                "COBRO_DUPLICADO",
+                cancelled ? "COBRO_TRAS_CANCELACION" : "COBRO_DUPLICADO",
                 "NINGUNO",
                 payment.getMontoTotalCliente(),
-                "Cobro repetido; reembolso pendiente",
+                cancelled
+                        ? "Cobro de un trabajo cancelado; reembolso pendiente"
+                        : "Cobro repetido; reembolso pendiente",
                 "DUPLICATE:" + attempt.getIdIntento(),
                 attempt.getReferenciaProveedor()
         );
         notificationService.create(
                 payment.getIdCliente(),
-                "Recibimos un pago repetido",
-                "Pagaste dos veces el trabajo #" + payment.getIdTrabajo()
-                        + ". Registramos un reembolso pendiente por el segundo cobro."
+                cancelled ? "Recibimos el pago de un trabajo cancelado" : "Recibimos un pago repetido",
+                (cancelled
+                        ? "El trabajo #" + payment.getIdTrabajo() + " ya estaba cancelado."
+                                + " Registramos un reembolso pendiente por lo que pagaste."
+                        : "Pagaste dos veces el trabajo #" + payment.getIdTrabajo()
+                                + ". Registramos un reembolso pendiente por el segundo cobro."),
+                TipoNotificacion.PAGO,
+                payment.getIdTrabajo()
         );
     }
 
@@ -788,7 +869,9 @@ public class PaymentService {
     }
 
     private boolean canApplyProviderStatus(String currentState, String providerStatus) {
-        if (CONFIRMED_STATES.contains(currentState) || TERMINAL_PROVIDER_STATES.contains(currentState)) {
+        if (CONFIRMED_STATES.contains(currentState)
+                || TERMINAL_PROVIDER_STATES.contains(currentState)
+                || PAYMENT_CANCELLED.equals(currentState)) {
             return false;
         }
         if ("PAGO_EN_VERIFICACION".equals(currentState)) {
@@ -817,7 +900,9 @@ public class PaymentService {
         notificationService.create(
                 payment.getIdEstudiante(),
                 "Pago protegido confirmado",
-                "Ya puedes iniciar el trabajo #" + payment.getIdTrabajo() + "."
+                "Ya podés iniciar el trabajo #" + payment.getIdTrabajo() + ".",
+                TipoNotificacion.PAGO,
+                payment.getIdTrabajo()
         );
     }
 

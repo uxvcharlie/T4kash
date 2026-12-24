@@ -2,6 +2,7 @@ package com.t4kash.api.marketplace.repository;
 
 import com.t4kash.api.marketplace.entity.TrabajoAsignado;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -19,6 +20,7 @@ public interface TrabajoAsignadoRepository extends JpaRepository<TrabajoAsignado
             FROM TrabajoAsignado trabajo
             WHERE trabajo.idEstudiante = :idEstudiante
               AND trabajo.idTarea IN :idsTarea
+              AND trabajo.estadoTrabajo <> 'CANCELADO'
             """)
     List<Integer> findTaskIdsAssignedTo(
             @Param("idEstudiante") Integer idEstudiante,
@@ -34,6 +36,11 @@ public interface TrabajoAsignadoRepository extends JpaRepository<TrabajoAsignado
             String estadoTrabajo
     );
 
+    long countByIdEstudianteAndEstadoTrabajoIn(
+            Integer idEstudiante,
+            Collection<String> estadosTrabajo
+    );
+
     @Query(
             value = """
             SELECT trabajo.*
@@ -43,9 +50,12 @@ public interface TrabajoAsignadoRepository extends JpaRepository<TrabajoAsignado
                     trabajo.id_estudiante = :idUsuario
                     OR tarea.id_cliente = :idUsuario
             )
-            ORDER BY trabajo.fecha_inicio DESC
+            ORDER BY trabajo.fecha_inicio DESC, trabajo.id_trabajo DESC
             """,
             nativeQuery = true
     )
-    List<TrabajoAsignado> findVisibleToUser(@Param("idUsuario") Integer idUsuario);
+    List<TrabajoAsignado> findVisibleToUser(
+            @Param("idUsuario") Integer idUsuario,
+            Pageable pageable
+    );
 }

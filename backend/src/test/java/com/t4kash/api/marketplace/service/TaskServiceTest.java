@@ -13,7 +13,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 
 import java.math.BigDecimal;
@@ -110,18 +109,20 @@ class TaskServiceTest {
 
     @Test
     void listingTasksOnlyReadsAndLeavesClosingToTheScheduledJob() {
-        Tarea closedTask = task(
+        Tarea expired = task(
                 10,
-                "CERRADA",
+                "PUBLICADA",
                 LocalDateTime.now().minusMinutes(1)
         );
-        when(tareaRepository.findAllByOrderByFechaPublicacionDesc(any(Pageable.class)))
-                .thenReturn(new PageImpl<>(List.of(closedTask)));
+        when(tareaRepository.findByEstadoTareaOrderByFechaPublicacionDescIdTareaDesc(
+                eq("PUBLICADA"),
+                any(Pageable.class)
+        )).thenReturn(List.of(expired));
 
         List<TaskResponse> response = service.listTasks();
 
         verify(tareaRepository, never()).closeExpiredPublishedTasks(any(LocalDateTime.class));
-        assertEquals("CERRADA", response.getFirst().estadoTarea());
+        assertEquals("PUBLICADA", response.getFirst().estadoTarea());
     }
 
     @Test

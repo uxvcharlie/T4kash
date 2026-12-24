@@ -1,5 +1,6 @@
 package com.t4kash.api.marketplace.service;
 
+import com.t4kash.api.communication.entity.TipoNotificacion;
 import com.t4kash.api.communication.service.NotificationService;
 import com.t4kash.api.exception.ResourceConflictException;
 import com.t4kash.api.exception.ResourceNotFoundException;
@@ -99,7 +100,9 @@ public class DeliveryService {
         notificationService.create(
                 task.getIdCliente(),
                 "Nueva entrega",
-                "Recibiste una entrega para " + task.getTitulo() + "."
+                "Recibiste una entrega para " + task.getTitulo() + ".",
+                TipoNotificacion.TRABAJO,
+                trabajo.getIdTrabajo()
         );
         return deliveryResponse(savedDelivery);
     }
@@ -148,7 +151,9 @@ public class DeliveryService {
                 "Entrega aprobada",
                 finished
                         ? "Tu entrega para " + task.getTitulo() + " fue aprobada."
-                        : "Tu entrega fue aprobada. Confirma que recibiste el efectivo."
+                        : "Tu entrega fue aprobada. Confirmá que recibiste el efectivo.",
+                TipoNotificacion.TRABAJO,
+                trabajo.getIdTrabajo()
         );
         return deliveryResponse(savedDelivery);
     }
@@ -184,7 +189,9 @@ public class DeliveryService {
         notificationService.create(
                 trabajo.getIdEstudiante(),
                 "Cambios solicitados",
-                "El cliente solicito ajustes en tu entrega para " + task.getTitulo() + "."
+                "El cliente solicitó ajustes en tu entrega para " + task.getTitulo() + ".",
+                TipoNotificacion.TRABAJO,
+                trabajo.getIdTrabajo()
         );
         return deliveryResponse(savedDelivery);
     }
@@ -217,7 +224,9 @@ public class DeliveryService {
         notificationService.create(
                 isStudent ? task.getIdCliente() : trabajo.getIdEstudiante(),
                 "Nuevo comentario en una entrega",
-                "Hay un nuevo comentario en el trabajo " + task.getTitulo() + "."
+                "Hay un nuevo comentario en el trabajo " + task.getTitulo() + ".",
+                TipoNotificacion.TRABAJO,
+                trabajo.getIdTrabajo()
         );
         return deliveryResponse(entrega);
     }

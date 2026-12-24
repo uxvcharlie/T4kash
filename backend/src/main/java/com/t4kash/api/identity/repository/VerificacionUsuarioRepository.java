@@ -1,6 +1,7 @@
 package com.t4kash.api.identity.repository;
 
 import com.t4kash.api.identity.entity.VerificacionUsuario;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.Optional;
@@ -24,9 +25,10 @@ public interface VerificacionUsuarioRepository
     );
 
     List<VerificacionUsuario>
-    findByTipoVerificacionAndEstadoVerificacionOrderByFechaSolicitudAsc(
+    findByTipoVerificacionAndEstadoVerificacionOrderByFechaSolicitudAscIdVerificacionAsc(
             String tipoVerificacion,
-            String estadoVerificacion
+            String estadoVerificacion,
+            Pageable pageable
     );
 
     long countByTipoVerificacionAndEstadoVerificacion(

@@ -13,6 +13,8 @@ import java.util.Optional;
 public interface EntregaRepository extends JpaRepository<Entrega, Integer> {
     List<Entrega> findByIdTrabajoOrderByFechaEntregaDesc(Integer idTrabajo);
 
+    boolean existsByIdTrabajo(Integer idTrabajo);
+
     boolean existsByIdTrabajoAndEstadoEntrega(Integer idTrabajo, String estadoEntrega);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

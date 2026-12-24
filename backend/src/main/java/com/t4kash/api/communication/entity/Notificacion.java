@@ -32,6 +32,12 @@ public class Notificacion {
     @Column(name = "fecha_creacion", nullable = false)
     private LocalDateTime fechaCreacion;
 
+    @Column(name = "tipo", length = 30)
+    private String tipo;
+
+    @Column(name = "id_referencia")
+    private Integer idReferencia;
+
     public Integer getIdNotificacion() {
         return idNotificacion;
     }
@@ -78,5 +84,21 @@ public class Notificacion {
 
     public void setFechaCreacion(LocalDateTime fechaCreacion) {
         this.fechaCreacion = fechaCreacion;
+    }
+
+    public String getTipo() {
+        return tipo;
+    }
+
+    public void setTipo(String tipo) {
+        this.tipo = tipo;
+    }
+
+    public Integer getIdReferencia() {
+        return idReferencia;
+    }
+
+    public void setIdReferencia(Integer idReferencia) {
+        this.idReferencia = idReferencia;
     }
 }

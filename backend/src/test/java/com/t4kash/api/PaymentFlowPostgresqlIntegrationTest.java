@@ -1,11 +1,13 @@
 package com.t4kash.api;
 
 import com.jayway.jsonpath.JsonPath;
+import com.t4kash.api.exception.PaymentProviderException;
 import com.t4kash.api.exception.ResourceConflictException;
 import com.t4kash.api.finance.service.PagaditoClient;
 import com.t4kash.api.finance.service.PagaditoWebhookVerifier;
 import com.t4kash.api.finance.service.PaymentService;
 import com.t4kash.api.identity.service.VerificationEmailService;
+import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -165,8 +167,8 @@ class PaymentFlowPostgresqlIntegrationTest {
     }
 
     @Test
-    void loweringTheBudgetDoesNotChangeWhatAPendingApplicationIsWorth() throws Exception {
-        Job job = pendingJobAfterLoweringTheBudgetTo("10");
+    void raisingTheBudgetDoesNotChangeWhatAPendingApplicationIsWorth() throws Exception {
+        Job job = pendingJobAfterRaisingTheBudgetTo("500");
 
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT monto_total_cliente FROM pagos WHERE id_pago = ?",
@@ -260,6 +262,204 @@ class PaymentFlowPostgresqlIntegrationTest {
                 .endsWith(column(job, "referencia_proveedor"));
     }
 
+    @Test
+    void eitherSideCanCancelAnUnpaidJobAndTheStudentRecoversTheSlot() throws Exception {
+        Job job = pendingJob();
+        Integer taskId = taskOf(job);
+
+        cancel(job, job.student(), "{\"motivo\":\"Se me cruzó un examen.\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idTrabajo").value(job.jobId()))
+                .andExpect(jsonPath("$.estadoTrabajo").value("CANCELADO"))
+                .andExpect(jsonPath("$.pago.estadoPago").value("CANCELADO"))
+                .andExpect(jsonPath("$.pago.puedePagar").value(false))
+                .andExpect(jsonPath("$.cliente.idUsuario").value(job.client().userId()));
+
+        assertThat(jobState(job)).isEqualTo("CANCELADO");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT estado_tarea FROM tareas WHERE id_tarea = ?", String.class, taskId
+        )).isEqualTo("CANCELADA");
+        mockMvc.perform(get("/api/notifications").header(HttpHeaders.AUTHORIZATION, job.client().bearer()))
+                .andExpect(jsonPath("$[0].tipo").value("TRABAJO"))
+                .andExpect(jsonPath("$[0].idReferencia").value(job.jobId()))
+                .andExpect(jsonPath("$[0].mensaje").value(Matchers.containsString(
+                        "Se me cruzó un examen."
+                )));
+        assertThat(jdbcTemplate.queryForObject(
+                """
+                SELECT datos_despues::text FROM auditoria_sistema
+                WHERE accion = 'CANCELAR_TRABAJO' AND id_registro_afectado = ? AND id_usuario = ?
+                """,
+                String.class,
+                job.jobId(),
+                job.student().userId()
+        )).contains("Se me cruzó un examen.");
+
+        cancel(job, job.client(), "").andExpect(status().isConflict());
+        checkout(job).andExpect(status().isConflict());
+
+        // Con el cupo liberado puede tener otros dos trabajos activos.
+        assignAnotherJob(job.student());
+        assignAnotherJob(job.student());
+
+        Job other = pendingJob();
+        cancel(other, other.client(), null).andExpect(status().isOk());
+        assertThat(paymentState(other)).isEqualTo("CANCELADO");
+    }
+
+    @Test
+    void jobsWithPaidMoneyOrFromOtherPeopleCannotBeCancelled() throws Exception {
+        Job held = heldJob();
+        cancel(held, pendingJob().client(), "").andExpect(status().isForbidden());
+        cancel(held, held.client(), "").andExpect(status().isConflict());
+        assertThat(paymentState(held)).isEqualTo("FONDOS_RETENIDOS");
+        assertThat(jobState(held)).isEqualTo("EN_PROCESO");
+
+        Job verifying = pendingJob();
+        checkout(verifying).andExpect(status().isOk());
+        providerReports(column(verifying, "referencia_proveedor"), "VERIFYING");
+        cancel(verifying, verifying.student(), "").andExpect(status().isConflict());
+        assertThat(paymentState(verifying)).isEqualTo("PAGO_EN_VERIFICACION");
+        assertThat(jobState(verifying)).isEqualTo("PENDIENTE_PAGO");
+
+        cancel(held, held.client(), "{\"motivo\":\"%s\"}".formatted("x".repeat(301)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void cancellingFindsOutThatTheClientHasJustPaid() throws Exception {
+        Job job = pendingJob();
+        checkout(job).andExpect(status().isOk());
+        providerReports(column(job, "referencia_proveedor"), "COMPLETED");
+
+        cancel(job, job.student(), "").andExpect(status().isConflict());
+
+        assertThat(paymentState(job)).isEqualTo("FONDOS_RETENIDOS");
+        assertThat(jobState(job)).isEqualTo("EN_PROCESO");
+        assertThat(refunds(job)).isEmpty();
+    }
+
+    @Test
+    void aLinkPaidAfterCancellingIsQueuedForRefundWithoutActivatingTheJob() throws Exception {
+        Job job = pendingJob();
+        checkout(job).andExpect(status().isOk());
+        String firstToken = column(job, "referencia_proveedor");
+        String firstReference = column(job, "referencia_comercio");
+        expireCheckout(job);
+        providerReports(firstToken, "EXPIRED");
+        checkout(job).andExpect(status().isOk());
+        String token = column(job, "referencia_proveedor");
+        String reference = column(job, "referencia_comercio");
+        // Pagadito no responde: igual se cancela, porque un cobro tardio queda por devolver.
+        when(pagaditoClient.getStatus(eq(token))).thenThrow(new PaymentProviderException("Sin respuesta."));
+        cancel(job, job.client(), "").andExpect(status().isOk());
+
+        webhook(reference, token, "COMPLETED").andExpect(status().isOk());
+        webhook(reference, token, "COMPLETED").andExpect(status().isOk());
+
+        assertThat(refunds(job)).containsExactly("PENDIENTE " + token);
+        assertThat(paymentState(job)).isEqualTo("CANCELADO");
+        assertThat(jobState(job)).isEqualTo("CANCELADO");
+        wallet(job.student())
+                .andExpect(jsonPath("$.fondosRetenidos").value(0.00))
+                .andExpect(jsonPath("$.totalGanado").value(0.00));
+        wallet(job.client())
+                .andExpect(jsonPath("$.reembolsos[0].montoReembolso").value(110.00))
+                .andExpect(jsonPath("$.reembolsos[0].estadoReembolso").value("PENDIENTE"));
+        mockMvc.perform(get("/api/notifications").header(HttpHeaders.AUTHORIZATION, job.client().bearer()))
+                .andExpect(jsonPath("$[0].tipo").value("PAGO"))
+                .andExpect(jsonPath("$[0].idReferencia").value(job.jobId()));
+
+        // El enlace reemplazado es otro cobro real, y tambien se devuelve.
+        providerReports(firstToken, "COMPLETED");
+        mockMvc.perform(get("/api/payments/pagadito/return")
+                        .queryParam("token", firstToken)
+                        .queryParam("ern", firstReference))
+                .andExpect(status().isOk());
+        assertThat(refunds(job)).containsExactlyInAnyOrder("PENDIENTE " + token, "PENDIENTE " + firstToken);
+
+        webhook(reference, token, "EXPIRED").andExpect(status().isOk());
+        assertThat(paymentState(job)).isEqualTo("CANCELADO");
+    }
+
+    @Test
+    void cancellingWhileThePaymentArrivesNeverLosesTheMoney() throws Exception {
+        for (int round = 0; round < 5; round++) {
+            Job job = pendingJob();
+            checkout(job).andExpect(status().isOk());
+            String token = column(job, "referencia_proveedor");
+            String reference = column(job, "referencia_comercio");
+            providerReports(token, "REGISTERED");
+            CyclicBarrier start = new CyclicBarrier(2);
+            Callable<Integer> cancellation = () -> {
+                start.await(20, TimeUnit.SECONDS);
+                return cancel(job, job.student(), "").andReturn().getResponse().getStatus();
+            };
+            Callable<Integer> charge = () -> {
+                start.await(20, TimeUnit.SECONDS);
+                return webhook(reference, token, "COMPLETED").andReturn().getResponse().getStatus();
+            };
+
+            int cancelled;
+            try (var executor = Executors.newFixedThreadPool(2)) {
+                List<Future<Integer>> results = executor.invokeAll(List.of(cancellation, charge));
+                cancelled = results.get(0).get();
+                assertThat(results.get(1).get()).isEqualTo(200);
+            }
+
+            if (cancelled == 200) {
+                assertThat(List.of(paymentState(job), jobState(job))).containsExactly("CANCELADO", "CANCELADO");
+                assertThat(refunds(job)).containsExactly("PENDIENTE " + token);
+            } else {
+                assertThat(cancelled).isEqualTo(409);
+                assertThat(List.of(paymentState(job), jobState(job)))
+                        .containsExactly("FONDOS_RETENIDOS", "EN_PROCESO");
+                assertThat(refunds(job)).isEmpty();
+            }
+        }
+    }
+
+    @Test
+    void aCheckoutBeingCreatedDuringTheCancellationIsNotDelivered() throws Exception {
+        Job job = pendingJob();
+        when(pagaditoClient.checkout(anyString(), any(), anyString(), anyString()))
+                .thenAnswer(invocation -> {
+                    cancel(job, job.student(), "").andExpect(status().isOk());
+                    return newCheckout();
+                });
+
+        checkout(job).andExpect(status().isConflict());
+
+        assertThat(paymentState(job)).isEqualTo("CANCELADO");
+        assertThat(column(job, "referencia_proveedor")).isNull();
+    }
+
+    @Test
+    void cashJobsCanBeCancelledUntilThereIsADelivery() throws Exception {
+        Job untouched = cashJob();
+        cancel(untouched, untouched.student(), "").andExpect(status().isOk());
+        assertThat(paymentState(untouched)).isEqualTo("CANCELADO");
+        assertThat(refunds(untouched)).isEmpty();
+        // Ya no es el estudiante asignado: deja de ver el domicilio del cliente.
+        mockMvc.perform(get("/api/tasks/{id}", taskOf(untouched))
+                        .header(HttpHeaders.AUTHORIZATION, untouched.student().bearer()))
+                .andExpect(jsonPath("$.latitud").value(12.135));
+
+        Job delivered = cashJob();
+        Integer deliveryId = JsonPath.read(send(
+                post("/api/jobs/{id}/deliveries", delivered.jobId()),
+                delivered.student(),
+                "{\"descripcionEntrega\":\"Listo el mandado.\"}"
+        ), "$.idEntrega");
+        cancel(delivered, delivered.client(), "").andExpect(status().isConflict());
+        send(post("/api/deliveries/{id}/approve", deliveryId), delivered.client(), "");
+        cancel(delivered, delivered.client(), "").andExpect(status().isConflict());
+        send(post("/api/jobs/{id}/payment/cash/confirm-receipt", delivered.jobId()), delivered.student(), "");
+        cancel(delivered, delivered.student(), "").andExpect(status().isConflict());
+        assertThat(paymentState(delivered)).isEqualTo("PAGO_EXTERNO_CONFIRMADO");
+        assertThat(jobState(delivered)).isEqualTo("FINALIZADO");
+    }
+
     private record Session(Integer userId, String token) {
         String bearer() {
             return "Bearer " + token;
@@ -275,10 +475,10 @@ class PaymentFlowPostgresqlIntegrationTest {
 
     /** Trabajo aceptado por C$ 100.00 y todavia sin checkout. */
     private Job pendingJob() throws Exception {
-        return pendingJobAfterLoweringTheBudgetTo(null);
+        return pendingJobAfterRaisingTheBudgetTo(null);
     }
 
-    private Job pendingJobAfterLoweringTheBudgetTo(String loweredBudget) throws Exception {
+    private Job pendingJobAfterRaisingTheBudgetTo(String raisedBudget) throws Exception {
         int sequence = SEQUENCE.incrementAndGet();
         Session client = verifiedSession("cliente.pago%d@gmail.com".formatted(sequence), "");
         Session student = verifiedSession(
@@ -292,8 +492,8 @@ class PaymentFlowPostgresqlIntegrationTest {
                 send(post("/api/tasks/{id}/applications", taskId), student, "{\"mensaje\":\"Me interesa\"}"),
                 "$.idPostulacion"
         );
-        if (loweredBudget != null) {
-            send(put("/api/tasks/{id}", taskId), client, taskBody(loweredBudget));
+        if (raisedBudget != null) {
+            send(put("/api/tasks/{id}", taskId), client, taskBody(raisedBudget));
         }
         Integer jobId = JsonPath.read(
                 send(
@@ -307,6 +507,69 @@ class PaymentFlowPostgresqlIntegrationTest {
                 "SELECT id_pago FROM pagos WHERE id_trabajo = ?", Integer.class, jobId
         );
         return new Job(client, student, jobId, paymentId);
+    }
+
+    /** Tarea rapida tomada desde el radar: se paga en efectivo y empieza en proceso. */
+    private Job cashJob() throws Exception {
+        int sequence = SEQUENCE.incrementAndGet();
+        Session client = verifiedSession("cliente.efectivo%d@gmail.com".formatted(sequence), "");
+        Session student = verifiedSession(
+                "estudiante.efectivo%d@uni.edu.ni".formatted(sequence),
+                ",\"idUniversidad\":3,\"idCarrera\":33"
+        );
+        Integer taskId = JsonPath.read(send(post("/api/tasks"), client, """
+                {"titulo":"Mandado","descripcion":"Prueba de efectivo","presupuesto":100,
+                 "idCategoria":1,"tipoOportunidad":"RAPIDA","modalidad":"PRESENCIAL",
+                 "latitud":12.136412,"longitud":-86.251437}
+                """), "$.idTarea");
+        Integer jobId = JsonPath.read(
+                send(post("/api/quick-tasks/{id}/claim", taskId), student, ""), "$.idTrabajo"
+        );
+        return new Job(client, student, jobId, jdbcTemplate.queryForObject(
+                "SELECT id_pago FROM pagos WHERE id_trabajo = ?", Integer.class, jobId
+        ));
+    }
+
+    private void assignAnotherJob(Session student) throws Exception {
+        Session client = verifiedSession(
+                "cliente.cupo%d@gmail.com".formatted(SEQUENCE.incrementAndGet()), ""
+        );
+        Integer taskId = JsonPath.read(send(post("/api/tasks"), client, taskBody("100")), "$.idTarea");
+        Integer applicationId = JsonPath.read(
+                send(post("/api/tasks/{id}/applications", taskId), student, "{\"mensaje\":\"Me interesa\"}"),
+                "$.idPostulacion"
+        );
+        send(post("/api/applications/{id}/accept", applicationId), client, "{\"metodoPago\":\"PAGADITO\"}");
+    }
+
+    /** {@code body} nulo o vacio: el motivo es opcional y tambien el cuerpo. */
+    private ResultActions cancel(Job job, Session who, String body) throws Exception {
+        MockHttpServletRequestBuilder request = post("/api/jobs/{id}/cancel", job.jobId())
+                .header(HttpHeaders.AUTHORIZATION, who.bearer());
+        if (body != null) {
+            request.contentType(MediaType.APPLICATION_JSON).content(body);
+        }
+        return mockMvc.perform(request);
+    }
+
+    private String jobState(Job job) {
+        return jdbcTemplate.queryForObject(
+                "SELECT estado_trabajo FROM trabajos_asignados WHERE id_trabajo = ?", String.class, job.jobId()
+        );
+    }
+
+    private Integer taskOf(Job job) {
+        return jdbcTemplate.queryForObject(
+                "SELECT id_tarea FROM trabajos_asignados WHERE id_trabajo = ?", Integer.class, job.jobId()
+        );
+    }
+
+    private List<String> refunds(Job job) {
+        return jdbcTemplate.queryForList(
+                "SELECT estado_reembolso || ' ' || referencia_proveedor FROM reembolsos_pago WHERE id_pago = ?",
+                String.class,
+                job.paymentId()
+        );
     }
 
     private Job heldJob() throws Exception {

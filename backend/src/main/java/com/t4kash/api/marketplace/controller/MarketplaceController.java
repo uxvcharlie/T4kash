@@ -6,6 +6,7 @@ import com.t4kash.api.identity.service.PublicProfileService;
 import com.t4kash.api.identity.web.CurrentUser;
 import com.t4kash.api.finance.dto.AcceptApplicationRequest;
 import com.t4kash.api.marketplace.dto.ApplicationResponse;
+import com.t4kash.api.marketplace.dto.CancelJobRequest;
 import com.t4kash.api.marketplace.dto.CategoriaResponse;
 import com.t4kash.api.marketplace.dto.CreateApplicationRequest;
 import com.t4kash.api.marketplace.dto.CreateDeliveryCommentRequest;
@@ -21,6 +22,7 @@ import com.t4kash.api.marketplace.dto.TaskResponse;
 import com.t4kash.api.marketplace.service.ApplicationService;
 import com.t4kash.api.marketplace.service.CalificacionService;
 import com.t4kash.api.marketplace.service.DeliveryService;
+import com.t4kash.api.marketplace.service.JobCancellationService;
 import com.t4kash.api.marketplace.service.JobService;
 import com.t4kash.api.marketplace.service.TaskLocationPolicy;
 import com.t4kash.api.marketplace.service.TaskService;
@@ -42,6 +44,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 @RestController
 @RequestMapping("/api")
@@ -50,6 +53,7 @@ public class MarketplaceController {
     private final TaskService taskService;
     private final ApplicationService applicationService;
     private final JobService jobService;
+    private final JobCancellationService cancellationService;
     private final DeliveryService deliveryService;
     private final CalificacionService calificacionService;
     private final TaskLocationPolicy locationPolicy;
@@ -59,6 +63,7 @@ public class MarketplaceController {
             TaskService taskService,
             ApplicationService applicationService,
             JobService jobService,
+            JobCancellationService cancellationService,
             DeliveryService deliveryService,
             CalificacionService calificacionService,
             PublicProfileService profileService,
@@ -67,6 +72,7 @@ public class MarketplaceController {
         this.taskService = taskService;
         this.applicationService = applicationService;
         this.jobService = jobService;
+        this.cancellationService = cancellationService;
         this.deliveryService = deliveryService;
         this.calificacionService = calificacionService;
         this.locationPolicy = locationPolicy;
@@ -87,6 +93,17 @@ public class MarketplaceController {
             @RequestParam(defaultValue = "50") int size
     ) {
         return locationPolicy.apply(enrichTasks(taskService.listTasks(page, size)), viewerId(viewer));
+    }
+
+    @GetMapping("/tasks/mine")
+    @Operation(summary = "Listar mis oportunidades en cualquier estado")
+    @SecurityRequirement(name = "bearerAuth")
+    public List<TaskResponse> listMyTasks(
+            @CurrentUser AuthenticatedUserResponse user,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size
+    ) {
+        return enrichTasks(taskService.listMyTasks(user.idUsuario(), page, size));
     }
 
     @PostMapping("/tasks")
@@ -161,10 +178,13 @@ public class MarketplaceController {
     @SecurityRequirement(name = "bearerAuth")
     public List<ApplicationResponse> listApplications(
             @CurrentUser(role = "CLIENTE") AuthenticatedUserResponse user,
-            @PathVariable Integer idTarea
+            @PathVariable Integer idTarea,
+            @RequestParam(defaultValue = "0") int page,
+            // 100 es el tope: quien no pagina recibe todo lo que se puede pedir de una vez.
+            @RequestParam(defaultValue = "100") int size
     ) {
         return enrichApplications(
-                applicationService.listApplications(user.idUsuario(), idTarea)
+                applicationService.listApplications(user.idUsuario(), idTarea, page, size)
         );
     }
 
@@ -186,9 +206,13 @@ public class MarketplaceController {
     @Operation(summary = "Listar mis postulaciones")
     @SecurityRequirement(name = "bearerAuth")
     public List<ApplicationResponse> listMyApplications(
-            @CurrentUser(role = "ESTUDIANTE") AuthenticatedUserResponse user
+            @CurrentUser(role = "ESTUDIANTE") AuthenticatedUserResponse user,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "100") int size
     ) {
-        return enrichApplications(applicationService.listMyApplications(user.idUsuario()));
+        return enrichApplications(
+                applicationService.listMyApplications(user.idUsuario(), page, size)
+        );
     }
 
     @PostMapping("/applications/{idPostulacion}/accept")
@@ -218,11 +242,40 @@ public class MarketplaceController {
         );
     }
 
+    @PostMapping("/applications/{idPostulacion}/withdraw")
+    @Operation(summary = "Retirar mi postulacion pendiente")
+    @SecurityRequirement(name = "bearerAuth")
+    public ApplicationResponse withdrawApplication(
+            @CurrentUser(role = "ESTUDIANTE") AuthenticatedUserResponse user,
+            @PathVariable Integer idPostulacion
+    ) {
+        return enrichApplication(
+                applicationService.withdrawApplication(user.idUsuario(), idPostulacion)
+        );
+    }
+
     @GetMapping("/jobs")
     @Operation(summary = "Listar trabajos asignados")
     @SecurityRequirement(name = "bearerAuth")
-    public List<JobResponse> listJobs(@CurrentUser AuthenticatedUserResponse user) {
-        return enrichJobs(jobService.listJobs(user.idUsuario()));
+    public List<JobResponse> listJobs(
+            @CurrentUser AuthenticatedUserResponse user,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "100") int size
+    ) {
+        return enrichJobs(jobService.listJobs(user.idUsuario(), page, size));
+    }
+
+    @PostMapping("/jobs/{idTrabajo}/cancel")
+    @Operation(summary = "Cancelar un trabajo sin pagar y sin entregas")
+    @SecurityRequirement(name = "bearerAuth")
+    public JobResponse cancelJob(
+            @CurrentUser AuthenticatedUserResponse user,
+            @PathVariable Integer idTrabajo,
+            @Valid @RequestBody(required = false) CancelJobRequest request
+    ) {
+        return enrichJob(cancellationService.cancel(
+                user.idUsuario(), idTrabajo, request == null ? null : request.motivo()
+        ));
     }
 
     @GetMapping("/jobs/{idTrabajo}/deliveries")
@@ -349,15 +402,20 @@ public class MarketplaceController {
 
     private List<JobResponse> enrichJobs(List<JobResponse> jobs) {
         Map<Integer, PublicIdentityResponse> identities = profileService.getIdentities(
-                jobs.stream().map(JobResponse::idEstudiante).toList()
+                jobs.stream()
+                        .flatMap(job -> Stream.of(job.idEstudiante(), job.idCliente()))
+                        .toList()
         );
         return jobs.stream()
-                .map(job -> job.withStudent(identities.get(job.idEstudiante())))
+                .map(job -> job.withParticipants(
+                        identities.get(job.idEstudiante()),
+                        identities.get(job.idCliente())
+                ))
                 .toList();
     }
 
     private JobResponse enrichJob(JobResponse job) {
-        return job.withStudent(profileService.getIdentity(job.idEstudiante()));
+        return enrichJobs(List.of(job)).getFirst();
     }
 
     private List<RatingResponse> enrichRatings(List<RatingResponse> ratings) {

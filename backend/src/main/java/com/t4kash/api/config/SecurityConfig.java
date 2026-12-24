@@ -80,6 +80,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/error").permitAll()
                         .requestMatchers(API_DOCS).permitAll()
+                        // Coincide con /api/tasks/*, que es publica, pero es de quien inicio sesion.
+                        .requestMatchers(HttpMethod.GET, "/api/tasks/mine").authenticated()
                         .requestMatchers(HttpMethod.GET, PUBLIC_GET).permitAll()
                         .requestMatchers(HttpMethod.POST, PUBLIC_POST).permitAll()
                         // Segunda barrera: el panel exige ADMIN aunque un metodo olvide pedirlo.

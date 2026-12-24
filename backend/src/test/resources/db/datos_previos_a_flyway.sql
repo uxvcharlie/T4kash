@@ -17,3 +17,19 @@ VALUES (831, 821, 801, 802, 100, 100, 'T4KASH-PREVIO-1', 'token-previo'),
 INSERT INTO postulaciones (id_postulacion, id_tarea, id_estudiante, precio_propuesto, estado_postulacion, numero_intento)
 VALUES (841, 813, 802, NULL, 'RECHAZADA', 1),
        (842, 813, 802, NULL, 'PENDIENTE', 2);
+-- El servidor corria en UTC: escribia sus fechas en UTC, pero los plazos los manda la app en
+-- hora de Nicaragua. La tarea rapida es la excepcion: sus plazos los calcula el servidor.
+UPDATE tareas
+SET fecha_publicacion = '2026-12-01 18:00', fecha_limite_postulacion = '2026-12-10 20:00', fecha_limite = '2026-12-12 20:00'
+WHERE id_tarea = 811;
+UPDATE trabajos_asignados
+SET fecha_inicio = '2026-12-02 02:00', fecha_entrega_esperada = '2026-12-12 20:00'
+WHERE id_trabajo = 821;
+INSERT INTO tareas (id_tarea, titulo, descripcion, presupuesto, estado_tarea, id_categoria, id_cliente,
+                    tipo_oportunidad, fecha_publicacion, fecha_limite_postulacion, fecha_limite)
+VALUES (814, 'Rapida', 'Previa', 100, 'ASIGNADA', 1, 801, 'RAPIDA',
+        '2026-12-01 18:00', '2026-12-02 18:00', '2026-12-02 21:00');
+INSERT INTO trabajos_asignados (id_trabajo, id_tarea, id_estudiante, fecha_inicio, fecha_entrega_esperada)
+VALUES (824, 814, 802, '2026-12-01 19:00', '2026-12-01 22:00');
+INSERT INTO sesiones_usuario (id_usuario, token_hash, fecha_inicio, fecha_expiracion)
+VALUES (801, 'hash-previo', '2026-12-01 18:00', '2026-12-31 18:00');

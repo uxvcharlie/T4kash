@@ -93,10 +93,10 @@ public class FinancialLedgerService {
     }
 
     /**
-     * Deja anotado un cobro de mas para devolverselo al cliente. Queda PENDIENTE
+     * Deja anotado un cobro que no corresponde a ningun trabajo para devolverselo al cliente. Queda PENDIENTE
      * porque nadie ha movido ese dinero todavia. Devuelve false si ya estaba anotado.
      */
-    public boolean registerDuplicateCharge(Pago payment, IntentoPago attempt) {
+    public boolean registerChargeToRefund(Pago payment, IntentoPago attempt, String reason) {
         String key = "REFUND:DUPLICATE:" + attempt.getIdIntento();
         if (refundRepository.findByClaveIdempotencia(key).isPresent()) {
             return false;
@@ -106,7 +106,7 @@ public class FinancialLedgerService {
         refund.setIdUsuarioSolicita(payment.getIdCliente());
         refund.setMontoReembolso(money(payment.getMontoTotalCliente()));
         refund.setMoneda(payment.getMonedaCobro());
-        refund.setMotivo("Cobro repetido del cliente. El pago del trabajo no cambia.");
+        refund.setMotivo(reason);
         refund.setEstadoReembolso("PENDIENTE");
         refund.setClaveIdempotencia(key);
         refund.setReferenciaProveedor(attempt.getReferenciaProveedor());

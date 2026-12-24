@@ -24,6 +24,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 public class AttachmentService {
@@ -174,6 +175,22 @@ public class AttachmentService {
                 .stream()
                 .map(AttachmentResponse::fromEntity)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public Map<Integer, List<AttachmentResponse>> listAttachmentsByVerification(
+            List<Integer> verificationIds
+    ) {
+        return archivoRepository
+                .findByIdVerificacionInAndEstadoArchivoOrderByFechaSubidaDesc(
+                        verificationIds,
+                        ACTIVE_STATUS
+                )
+                .stream()
+                .collect(Collectors.groupingBy(
+                        ArchivoAdjunto::getIdVerificacion,
+                        Collectors.mapping(AttachmentResponse::fromEntity, Collectors.toList())
+                ));
     }
 
     @Transactional(readOnly = true)

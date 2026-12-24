@@ -1,5 +1,6 @@
 package com.t4kash.api.identity.service;
 
+import com.t4kash.api.config.PaginationSupport;
 import com.t4kash.api.exception.ResourceConflictException;
 import com.t4kash.api.exception.ResourceNotFoundException;
 import com.t4kash.api.identity.dto.StudentVerificationResponse;
@@ -10,12 +11,14 @@ import com.t4kash.api.marketplace.entity.Usuario;
 import com.t4kash.api.marketplace.entity.UsuarioEstudiante;
 import com.t4kash.api.marketplace.repository.UsuarioEstudianteRepository;
 import com.t4kash.api.marketplace.repository.UsuarioRepository;
+import com.t4kash.api.marketplace.dto.AttachmentResponse;
 import com.t4kash.api.marketplace.service.AttachmentService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class StudentVerificationService {
@@ -104,14 +107,22 @@ public class StudentVerificationService {
     }
 
     @Transactional(readOnly = true)
-    public List<StudentVerificationResponse> listPending() {
-        return verificationRepository
-                .findByTipoVerificacionAndEstadoVerificacionOrderByFechaSolicitudAsc(
+    public List<StudentVerificationResponse> listPending(int page, int size) {
+        List<VerificacionUsuario> pending = verificationRepository
+                .findByTipoVerificacionAndEstadoVerificacionOrderByFechaSolicitudAscIdVerificacionAsc(
                         VERIFICATION_TYPE,
-                        REVIEW_PENDING
-                )
-                .stream()
-                .map(this::toResponse)
+                        REVIEW_PENDING,
+                        PaginationSupport.page(page, size)
+                );
+        Map<Integer, List<AttachmentResponse>> attachments =
+                attachmentService.listAttachmentsByVerification(
+                        pending.stream().map(VerificacionUsuario::getIdVerificacion).toList()
+                );
+        return pending.stream()
+                .map(verification -> StudentVerificationResponse.fromEntity(
+                        verification,
+                        attachments.getOrDefault(verification.getIdVerificacion(), List.of())
+                ))
                 .toList();
     }
 
