@@ -19,10 +19,14 @@ object Routes {
     const val QUICK_TASKS = "quick-tasks"
     const val NETWORK = "network"
     const val POST = "post"
+    const val POST_ID_ARG = "postId"
+    const val NETWORK_POST = "network/post/{$POST_ID_ARG}"
     const val CHAT = "chat"
     const val NOTIFICATIONS = "notifications"
     const val PROFILE = "profile"
     const val SETTINGS = "profile/settings"
+    const val BLOCKED_PEOPLE = "profile/settings/blocked"
+    const val DELETE_ACCOUNT = "profile/settings/delete-account"
     const val IDENTITY_VERIFICATION = "profile/identity-verification"
     const val WALLET = "wallet"
     const val ASSIGNED_JOBS = "profile/jobs"
@@ -52,6 +56,7 @@ object Routes {
     fun jobDetails(jobId: Int): String = "profile/jobs/$jobId"
     fun conversation(conversationId: Int): String =
         "chat/$conversationId"
+    fun networkPost(postId: Int): String = "network/post/$postId"
     fun publicProfile(username: String): String =
         "profile/public/${Uri.encode(username)}"
     fun verifyEmail(email: String = ""): String {

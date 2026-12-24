@@ -1,16 +1,13 @@
 package com.t4kash.app.ui.viewmodel
 
-import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.google.firebase.messaging.FirebaseMessaging
 import com.t4kash.app.ui.model.AuthResponse
 import com.t4kash.app.ui.model.AuthenticatedUserDto
 import com.t4kash.app.ui.model.CareerDto
-import com.t4kash.app.ui.model.FcmTokenRequest
 import com.t4kash.app.ui.model.LoginRequest
 import com.t4kash.app.ui.model.RegisterRequest
 import com.t4kash.app.ui.model.ResetPasswordRequest
@@ -24,6 +21,9 @@ import com.t4kash.app.ui.session.SessionUser
 import com.t4kash.app.ui.session.UserSession
 import kotlinx.coroutines.launch
 
+/** Último código pedido, para saber cuándo se puede pedir otro para ese correo. */
+data class SentCode(val email: String, val at: Long)
+
 data class AuthUiState(
     val isLoading: Boolean = false,
     val isLoadingOptions: Boolean = false,
@@ -31,13 +31,15 @@ data class AuthUiState(
     val infoMessage: String? = null,
     /** Por qué hay que volver a iniciar sesión. Se muestra en el inicio de sesión. */
     val sessionNotice: String? = null,
+    val sentCode: SentCode? = null,
     val universities: List<UniversityDto> = emptyList(),
     val careers: List<CareerDto> = emptyList(),
     val careersUniversityId: Int? = null
 )
 
 class AuthViewModel(
-    private val repository: AuthRepository = AuthRepository()
+    private val repository: AuthRepository = AuthRepository(),
+    private val clock: () -> Long = System::currentTimeMillis
 ) : ViewModel() {
     var uiState by mutableStateOf(AuthUiState())
         private set
@@ -63,7 +65,7 @@ class AuthViewModel(
                 is ApiResult.Success -> {
                     uiState = uiState.copy(
                         isLoading = false,
-                        infoMessage = result.data.mensaje
+                        sentCode = SentCode(result.data.correo, clock())
                     )
                     onVerificationRequired(result.data.correo)
                 }
@@ -164,7 +166,7 @@ class AuthViewModel(
                 is ApiResult.Success -> {
                     uiState = uiState.copy(
                         isLoading = false,
-                        infoMessage = result.data.mensaje
+                        sentCode = SentCode(result.data.correo, clock())
                     )
                     onVerificationRequired(result.data.correo)
                 }
@@ -224,7 +226,8 @@ class AuthViewModel(
             when (val result = repository.resendLoginVerification(email.trim())) {
                 is ApiResult.Success -> uiState = uiState.copy(
                     isLoading = false,
-                    infoMessage = result.data.mensaje
+                    infoMessage = "Te enviamos otro código.",
+                    sentCode = SentCode(email.trim(), clock())
                 )
 
                 is ApiResult.Error -> uiState = uiState.copy(
@@ -250,7 +253,9 @@ class AuthViewModel(
                 is ApiResult.Success -> {
                     uiState = uiState.copy(
                         isLoading = false,
-                        infoMessage = result.data.mensaje
+                        // No se confirma si la cuenta existe: diría quién usa la app.
+                        infoMessage = "Si la cuenta existe, el código ya va en camino.",
+                        sentCode = SentCode(email.trim(), clock())
                     )
                     onCodeRequested(email.trim())
                 }
@@ -289,7 +294,7 @@ class AuthViewModel(
                     UserSession.clear()
                     uiState = uiState.copy(
                         isLoading = false,
-                        infoMessage = result.data.mensaje
+                        sessionNotice = "Cambiaste tu contraseña. Iniciá sesión con la nueva."
                     )
                     onSuccess()
                 }
@@ -313,7 +318,8 @@ class AuthViewModel(
             when (val result = repository.resendVerification(email.trim())) {
                 is ApiResult.Success -> uiState = uiState.copy(
                     isLoading = false,
-                    infoMessage = result.data.mensaje
+                    infoMessage = "Te enviamos otro código.",
+                    sentCode = SentCode(email.trim(), clock())
                 )
 
                 is ApiResult.Error -> uiState = uiState.copy(
@@ -352,6 +358,10 @@ class AuthViewModel(
         )
     }
 
+    fun showAccountDeleted() {
+        uiState = AuthUiState(sessionNotice = "Eliminaste tu cuenta. Gracias por usar T4KASH.")
+    }
+
     fun clearError() {
         if (uiState.errorMessage != null || uiState.infoMessage != null) {
             uiState = uiState.copy(errorMessage = null, infoMessage = null)
@@ -371,14 +381,8 @@ class AuthViewModel(
             )
             when (val result = request()) {
                 is ApiResult.Success -> {
-
                     UserSession.save(result.data.toSession())
                     uiState = uiState.copy(isLoading = false)
-
-
-                    sincronizarTokenFirebase()
-
-
                     onSuccess()
                 }
 
@@ -389,41 +393,8 @@ class AuthViewModel(
             }
         }
     }
-
-    private fun sincronizarTokenFirebase() {
-        val messaging = try {
-            FirebaseMessaging.getInstance()
-        } catch (e: IllegalStateException) {
-            // Firebase no esta inicializado (falta google-services.json en el modulo app).
-            Log.w("FCM_SYNC", "Firebase no esta inicializado, se omite la sincronizacion del token", e)
-            return
-        }
-        messaging.token.addOnCompleteListener { task ->
-            if (!task.isSuccessful) {
-                Log.w("FCM_SYNC", "Firebase no generó el token", task.exception)
-                return@addOnCompleteListener
-            }
-
-            val tokenFCM = task.result
-            viewModelScope.launch {
-                try {
-                    val requestBody = FcmTokenRequest(token = tokenFCM)
-
-                    // Llamada al repositorio para enviar el token
-                    val exito = repository.enviarTokenFCM(requestBody)
-
-                    if (exito) {
-                        Log.d("FCM_SYNC", "Token sincronizado en PostgreSQL")
-                    } else {
-                        Log.e("FCM_SYNC", "Error del backend guardando token")
-                    }
-                } catch (e: Exception) {
-                    Log.e("FCM_SYNC", "Fallo enviando token al backend", e)
-                }
-            }
-        }
-    }
 }
+
 private fun AuthResponse.toSession(): AuthSession {
     return AuthSession(
         token = token,

@@ -15,13 +15,14 @@ class NavigationRulesTest {
         assertEquals("profile/jobs/9", notificationRoute("TRABAJO", 9))
         assertEquals("profile/jobs/9", notificationRoute("PAGO", 9))
         assertEquals("chat/3", notificationRoute("CHAT", 3))
-        assertEquals(Routes.NETWORK, notificationRoute("RED", 5))
+        assertEquals("network/post/5", notificationRoute("RED", 5))
     }
 
     @Test
     fun accountNotifications_doNotNeedReference() {
         assertEquals(Routes.IDENTITY_VERIFICATION, notificationRoute("VERIFICACION", null))
         assertEquals(Routes.PROFILE, notificationRoute("CUENTA", null))
+        assertEquals(Routes.NETWORK, notificationRoute("RED", null))
     }
 
     @Test
@@ -44,6 +45,7 @@ class NavigationRulesTest {
             Routes.WALLET,
             Routes.JOB_DETAILS,
             Routes.CONVERSATION,
+            Routes.NETWORK_POST,
             Routes.PROFILE
         ).forEach { assertTrue(it, requiresSession(it)) }
     }

@@ -101,4 +101,12 @@ object RetrofitClient {
     val identityVerificationApiService: IdentityVerificationApiService by lazy {
         retrofit.create(IdentityVerificationApiService::class.java)
     }
+
+    val accountSafetyApiService: AccountSafetyApiService by lazy {
+        retrofit.create(AccountSafetyApiService::class.java)
+    }
+
+    val adminRefundApiService: AdminRefundApiService by lazy {
+        retrofit.create(AdminRefundApiService::class.java)
+    }
 }

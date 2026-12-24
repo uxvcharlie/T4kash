@@ -6,6 +6,8 @@ sealed interface ApiResult<out T> {
     /** [message] ya está listo para mostrarse. */
     data class Error(
         val message: String,
-        val kind: ApiErrorKind = ApiErrorKind.UNKNOWN
+        val kind: ApiErrorKind = ApiErrorKind.UNKNOWN,
+        /** Código con el que contestó el servidor; `null` si no llegó a contestar. */
+        val httpCode: Int? = null
     ) : ApiResult<Nothing>
 }
