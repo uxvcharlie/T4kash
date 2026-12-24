@@ -3,6 +3,7 @@ package com.t4kash.api.maintenance;
 import com.t4kash.api.finance.repository.PagoRepository;
 import com.t4kash.api.finance.service.PaymentService;
 import com.t4kash.api.marketplace.repository.TareaRepository;
+import com.t4kash.api.marketplace.service.PersonalFileCleaner;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -26,15 +27,21 @@ public class MaintenanceJobs {
 
     private final TareaRepository tareaRepository;
     private final PagoRepository pagoRepository;
+    private final ExpiredAccessCleaner accessCleaner;
+    private final PersonalFileCleaner fileCleaner;
     private final int heldFundsAlertDays;
 
     public MaintenanceJobs(
             TareaRepository tareaRepository,
             PagoRepository pagoRepository,
+            ExpiredAccessCleaner accessCleaner,
+            PersonalFileCleaner fileCleaner,
             @Value("${app.payments.held-funds-alert-days:14}") int heldFundsAlertDays
     ) {
         this.tareaRepository = tareaRepository;
         this.pagoRepository = pagoRepository;
+        this.accessCleaner = accessCleaner;
+        this.fileCleaner = fileCleaner;
         this.heldFundsAlertDays = heldFundsAlertDays;
     }
 
@@ -68,5 +75,25 @@ public class MaintenanceJobs {
             );
         }
         return stuck;
+    }
+
+    /** Borra intentos de inicio de sesion, sesiones, codigos y tokens vencidos hace tiempo. */
+    @Scheduled(initialDelayString = "PT3M", fixedDelayString = "PT24H")
+    public int deleteExpiredAccessRecords() {
+        int deleted = accessCleaner.clean();
+        if (deleted > 0) {
+            LOGGER.info("Registros de acceso vencidos borrados: {}", deleted);
+        }
+        return deleted;
+    }
+
+    /** Reintenta borrar de Storage los archivos de cuentas eliminadas que no se pudieron borrar. */
+    @Scheduled(initialDelayString = "PT4M", fixedDelayString = "PT6H")
+    public int deletePendingPersonalFiles() {
+        int deleted = fileCleaner.retryPending();
+        if (deleted > 0) {
+            LOGGER.info("Archivos personales borrados: {}", deleted);
+        }
+        return deleted;
     }
 }

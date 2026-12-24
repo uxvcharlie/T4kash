@@ -135,6 +135,6 @@ class ApiAuthorizationIntegrationTest {
 
         assertThat(response.getStatus()).isEqualTo(401);
         assertThat(response.getContentType()).startsWith("application/problem+json");
-        assertThat(response.getContentAsString()).contains("\"status\":401").contains("La sesion no es valida.");
+        assertThat(response.getContentAsString()).contains("\"status\":401").contains("Tu sesión ya no es válida.");
     }
 }

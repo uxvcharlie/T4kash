@@ -77,7 +77,8 @@ class ApplicationServiceTest {
                 conversationService,
                 notificationService,
                 null,
-                identityVerificationPolicy
+                identityVerificationPolicy,
+                null
         );
         lenient().when(identityVerificationPolicy.isApproved(any())).thenReturn(true);
     }
@@ -104,7 +105,7 @@ class ApplicationServiceTest {
         );
 
         assertEquals(
-                "El plazo de postulacion para esta tarea ya finalizo.",
+                "El plazo para postularse a esta tarea ya terminó.",
                 error.getMessage()
         );
         assertEquals("CERRADA", expiredTask.getEstadoTarea());
@@ -251,7 +252,7 @@ class ApplicationServiceTest {
         );
 
         assertEquals(
-                "Ya tienes dos trabajos en proceso. Finaliza uno antes de postularte.",
+                "Ya tenés dos trabajos en proceso. Terminá uno antes de postularte.",
                 error.getMessage()
         );
     }
@@ -323,7 +324,7 @@ class ApplicationServiceTest {
                 .thenReturn(Optional.of(new UsuarioEstudiante()));
         doThrow(new AccountNotVerifiedException("Verifica tu identidad desde Perfil."))
                 .when(identityVerificationPolicy)
-                .requireApproved(1, "aceptar una postulacion");
+                .requireApproved(1, "aceptar una postulación");
 
         assertThrows(
                 AccountNotVerifiedException.class,
@@ -384,7 +385,7 @@ class ApplicationServiceTest {
         );
 
         assertEquals(
-                "Las tareas rapidas se toman directamente desde el radar.",
+                "Las tareas rápidas se toman directamente desde el radar.",
                 error.getMessage()
         );
     }

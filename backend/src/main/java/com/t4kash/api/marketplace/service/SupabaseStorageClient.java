@@ -2,6 +2,8 @@ package com.t4kash.api.marketplace.service;
 
 import com.t4kash.api.config.ExternalHttpTimeouts;
 import com.t4kash.api.exception.StorageOperationException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpHeaders;
@@ -22,6 +24,7 @@ import java.util.stream.Stream;
 
 @Service
 public class SupabaseStorageClient implements ObjectStorage {
+    private static final Logger LOGGER = LoggerFactory.getLogger(SupabaseStorageClient.class);
     private static final String STORAGE_UNREACHABLE =
             "El servicio de archivos no respondió a tiempo. Intentá de nuevo.";
 
@@ -80,7 +83,7 @@ public class SupabaseStorageClient implements ObjectStorage {
                     .retrieve()
                     .body(byte[].class);
             if (content == null) {
-                throw new StorageOperationException("Supabase Storage devolvio un archivo vacio.");
+                throw new StorageOperationException("El archivo guardado está vacío.");
             }
             return content;
         } catch (RestClientResponseException ex) {
@@ -91,9 +94,9 @@ public class SupabaseStorageClient implements ObjectStorage {
     }
 
     @Override
-    public void delete(String objectPath) {
+    public boolean delete(String objectPath) {
         if (!isConfigured()) {
-            return;
+            return false;
         }
         try {
             restClient.method(HttpMethod.DELETE)
@@ -103,8 +106,10 @@ public class SupabaseStorageClient implements ObjectStorage {
                     .body(Map.of("prefixes", List.of(objectPath)))
                     .retrieve()
                     .toBodilessEntity();
-        } catch (RuntimeException ignored) {
-            // Limpieza de respaldo si falla el guardado de metadatos.
+            return true;
+        } catch (RuntimeException exception) {
+            LOGGER.warn("No se pudo borrar un archivo de Supabase Storage: {}", exception.getMessage());
+            return false;
         }
     }
 

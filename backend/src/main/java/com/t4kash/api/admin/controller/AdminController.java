@@ -7,9 +7,12 @@ import com.t4kash.api.identity.dto.AuthenticatedUserResponse;
 import com.t4kash.api.identity.dto.PublicIdentityResponse;
 import com.t4kash.api.identity.service.PublicProfileService;
 import com.t4kash.api.identity.web.CurrentUser;
+import com.t4kash.api.finance.dto.AdminRefundResponse;
+import com.t4kash.api.finance.dto.ConfirmRefundRequest;
 import com.t4kash.api.finance.dto.PaymentDisputeResponse;
 import com.t4kash.api.finance.dto.ResolvePaymentDisputeRequest;
 import com.t4kash.api.finance.service.PaymentDisputeService;
+import com.t4kash.api.finance.service.RefundAdminService;
 import com.t4kash.api.marketplace.dto.TaskResponse;
 import com.t4kash.api.moderation.dto.ReportResponse;
 import com.t4kash.api.moderation.dto.ReviewReportRequest;
@@ -41,6 +44,7 @@ public class AdminController {
     private final ReportService reportService;
     private final PublicProfileService profileService;
     private final PaymentDisputeService disputeService;
+    private final RefundAdminService refundService;
     private final ClientIpResolver clientIpResolver;
 
     public AdminController(
@@ -48,12 +52,14 @@ public class AdminController {
             ReportService reportService,
             PublicProfileService profileService,
             PaymentDisputeService disputeService,
+            RefundAdminService refundService,
             ClientIpResolver clientIpResolver
     ) {
         this.adminService = adminService;
         this.reportService = reportService;
         this.profileService = profileService;
         this.disputeService = disputeService;
+        this.refundService = refundService;
         this.clientIpResolver = clientIpResolver;
     }
 
@@ -140,6 +146,34 @@ public class AdminController {
             @Valid @RequestBody ResolvePaymentDisputeRequest request
     ) {
         return disputeService.resolve(admin.idUsuario(), disputeId, request);
+    }
+
+    @GetMapping("/refunds")
+    @Operation(summary = "Listar reembolsos por estado")
+    public List<AdminRefundResponse> listRefunds(
+            @CurrentUser(role = "ADMIN") AuthenticatedUserResponse admin,
+            @RequestParam(defaultValue = "PENDIENTE") String estado,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        return refundService.list(estado, page, size);
+    }
+
+    @PostMapping("/refunds/{refundId}/confirm")
+    @Operation(summary = "Confirmar un reembolso ya devuelto al cliente")
+    public AdminRefundResponse confirmRefund(
+            @CurrentUser(role = "ADMIN") AuthenticatedUserResponse admin,
+            @PathVariable Integer refundId,
+            @Valid @RequestBody ConfirmRefundRequest request,
+            HttpServletRequest servletRequest
+    ) {
+        return refundService.confirm(
+                admin.idUsuario(),
+                refundId,
+                request.referencia(),
+                clientIp(servletRequest),
+                servletRequest.getHeader(HttpHeaders.USER_AGENT)
+        );
     }
 
     private String clientIp(HttpServletRequest request) {

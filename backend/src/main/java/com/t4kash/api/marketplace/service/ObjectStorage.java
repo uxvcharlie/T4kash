@@ -7,5 +7,6 @@ public interface ObjectStorage {
 
     byte[] download(String objectPath);
 
-    void delete(String objectPath);
+    /** Devuelve false si el archivo puede seguir ahi: no lanza, para que quien borra decida si reintenta. */
+    boolean delete(String objectPath);
 }

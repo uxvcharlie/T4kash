@@ -8,6 +8,7 @@ import com.t4kash.api.identity.dto.PublicIdentityResponse;
 import com.t4kash.api.identity.service.PublicProfileService;
 import com.t4kash.api.marketplace.entity.Usuario;
 import com.t4kash.api.marketplace.repository.UsuarioRepository;
+import com.t4kash.api.moderation.service.UserBlockService;
 import com.t4kash.api.network.dto.CreateCommentRequest;
 import com.t4kash.api.network.dto.CreatePostRequest;
 import com.t4kash.api.network.dto.PostResponse;
@@ -56,6 +57,8 @@ class NetworkServiceTest {
     private PublicProfileService profileService;
     @Mock
     private NotificationService notificationService;
+    @Mock
+    private UserBlockService blockService;
 
     private NetworkService service;
 
@@ -68,7 +71,8 @@ class NetworkServiceTest {
                 savedRepository,
                 userRepository,
                 profileService,
-                notificationService
+                notificationService,
+                blockService
         );
         lenient().when(commentRepository.countByPublicationIds(anyCollection()))
                 .thenReturn(List.of());
@@ -144,7 +148,7 @@ class NetworkServiceTest {
         );
 
         assertEquals(
-                "Necesitas una universidad asociada para usar esta visibilidad.",
+                "Necesitás una universidad asociada para usar esta visibilidad.",
                 error.getMessage()
         );
         verify(publicationRepository, never()).save(any());
@@ -233,7 +237,7 @@ class NetworkServiceTest {
                 )
         );
 
-        assertEquals("Esta publicacion no admite comentarios.", error.getMessage());
+        assertEquals("Esta publicación no admite comentarios.", error.getMessage());
     }
 
     private Usuario user(Integer id, Integer universityId) {

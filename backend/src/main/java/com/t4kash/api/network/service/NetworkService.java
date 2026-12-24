@@ -10,6 +10,7 @@ import com.t4kash.api.identity.dto.PublicIdentityResponse;
 import com.t4kash.api.identity.service.PublicProfileService;
 import com.t4kash.api.marketplace.entity.Usuario;
 import com.t4kash.api.marketplace.repository.UsuarioRepository;
+import com.t4kash.api.moderation.service.UserBlockService;
 import com.t4kash.api.network.dto.CommentResponse;
 import com.t4kash.api.network.dto.CreateCommentRequest;
 import com.t4kash.api.network.dto.CreatePostRequest;
@@ -85,6 +86,7 @@ public class NetworkService {
     private final UsuarioRepository userRepository;
     private final PublicProfileService profileService;
     private final NotificationService notificationService;
+    private final UserBlockService blockService;
 
     public NetworkService(
             PublicacionRepository publicationRepository,
@@ -93,7 +95,8 @@ public class NetworkService {
             PublicacionGuardadaRepository savedRepository,
             UsuarioRepository userRepository,
             PublicProfileService profileService,
-            NotificationService notificationService
+            NotificationService notificationService,
+            UserBlockService blockService
     ) {
         this.publicationRepository = publicationRepository;
         this.commentRepository = commentRepository;
@@ -102,6 +105,7 @@ public class NetworkService {
         this.userRepository = userRepository;
         this.profileService = profileService;
         this.notificationService = notificationService;
+        this.blockService = blockService;
     }
 
     @Transactional(readOnly = true)
@@ -112,7 +116,7 @@ public class NetworkService {
             int size
     ) {
         String scope = normalizedRequired(requestedScope, "alcance");
-        requireAllowed(scope, FEED_SCOPES, "El alcance del feed no es valido.");
+        requireAllowed(scope, FEED_SCOPES, "El alcance del feed no es válido.");
         return toPostResponses(
                 publicationRepository.findFeed(
                         currentUserId,
@@ -201,7 +205,7 @@ public class NetworkService {
         boolean shared = publication.getIdPublicacionOrigen() != null;
         if (shared != SHARED_POST.equals(type)) {
             throw new IllegalArgumentException(
-                    "El tipo de una publicacion compartida no puede cambiar."
+                    "El tipo de una publicación compartida no puede cambiar."
             );
         }
         String content = normalizeContent(request.contenido());
@@ -234,11 +238,11 @@ public class NetworkService {
             String requestedReaction
     ) {
         Publicacion publication = requireVisiblePost(currentUserId, publicationId);
-        String reactionType = normalizedRequired(requestedReaction, "reaccion");
+        String reactionType = normalizedRequired(requestedReaction, "reacción");
         requireAllowed(
                 reactionType,
                 REACTIONS,
-                "La reaccion seleccionada no es valida."
+                "Esa reacción no es válida."
         );
 
         ReaccionPublicacion reaction = reactionRepository
@@ -346,11 +350,12 @@ public class NetworkService {
         Publicacion publication = requireVisiblePost(currentUserId, publicationId);
         if (!publication.isPermiteComentarios()) {
             throw new ResourceConflictException(
-                    "Esta publicacion no admite comentarios."
+                    "Esta publicación no admite comentarios."
             );
         }
 
         ComentarioPublicacion parent = requireValidParent(
+                currentUserId,
                 publicationId,
                 request.idComentarioPadre()
         );
@@ -531,7 +536,7 @@ public class NetworkService {
     ) {
         return publicationRepository.findVisibleById(currentUserId, publicationId)
                 .orElseThrow(() -> new ResourceNotFoundException(
-                        "La publicacion indicada no existe o no esta disponible."
+                        "Esa publicación no existe o ya no está disponible."
                 ));
     }
 
@@ -541,11 +546,11 @@ public class NetworkService {
     ) {
         Publicacion publication = publicationRepository.findById(publicationId)
                 .orElseThrow(() -> new ResourceNotFoundException(
-                        "La publicacion indicada no existe."
+                        "No encontramos esa publicación."
                 ));
         if (!publication.getIdUsuario().equals(currentUserId)) {
             throw new ForbiddenOperationException(
-                    "No puedes modificar publicaciones de otra cuenta."
+                    "No podés modificar publicaciones de otra cuenta."
             );
         }
         if (!ACTIVE_POST.equals(publication.getEstadoPublicacion())) {
@@ -562,11 +567,11 @@ public class NetworkService {
     ) {
         ComentarioPublicacion comment = commentRepository.findById(commentId)
                 .orElseThrow(() -> new ResourceNotFoundException(
-                        "El comentario indicado no existe."
+                        "No encontramos ese comentario."
                 ));
         if (!comment.getIdUsuario().equals(currentUserId)) {
             throw new ForbiddenOperationException(
-                    "No puedes modificar comentarios de otra cuenta."
+                    "No podés modificar comentarios de otra cuenta."
             );
         }
         if (!ACTIVE_COMMENT.equals(comment.getEstadoComentario())) {
@@ -578,20 +583,23 @@ public class NetworkService {
     }
 
     private ComentarioPublicacion requireValidParent(
+            Integer currentUserId,
             Integer publicationId,
             Integer parentId
     ) {
         if (parentId == null) {
             return null;
         }
+        // Con un bloqueo de por medio el comentario no se lista: tampoco se puede responder.
         ComentarioPublicacion parent = commentRepository.findById(parentId)
+                .filter(comment -> !blockService.existsBetween(currentUserId, comment.getIdUsuario()))
                 .orElseThrow(() -> new ResourceNotFoundException(
-                        "El comentario al que intentas responder no existe."
+                        "El comentario al que querés responder no existe."
                 ));
         if (!publicationId.equals(parent.getIdPublicacion())
                 || !ACTIVE_COMMENT.equals(parent.getEstadoComentario())) {
             throw new IllegalArgumentException(
-                    "La respuesta debe pertenecer a un comentario activo de esta publicacion."
+                    "La respuesta debe ser a un comentario activo de esta publicación."
             );
         }
         return parent;
@@ -605,14 +613,14 @@ public class NetworkService {
         if (!SHARED_POST.equals(type)) {
             if (sourceId != null) {
                 throw new IllegalArgumentException(
-                        "Solo una publicacion compartida puede indicar una publicacion de origen."
+                        "Solo una publicación compartida puede indicar una publicación de origen."
                 );
             }
             return null;
         }
         if (sourceId == null) {
             throw new IllegalArgumentException(
-                    "Selecciona la publicacion que deseas compartir."
+                    "Elegí la publicación que querés compartir."
             );
         }
         return requireVisiblePost(currentUserId, sourceId);
@@ -621,17 +629,17 @@ public class NetworkService {
     private void validateContent(String content, Publicacion source) {
         if ((content == null || content.isBlank()) && source == null) {
             throw new IllegalArgumentException(
-                    "Escribe el contenido de la publicacion."
+                    "Escribí el contenido de la publicación."
             );
         }
     }
 
     private String normalizePostType(String value) {
-        String normalized = normalizedRequired(value, "tipo de publicacion");
+        String normalized = normalizedRequired(value, "tipo de publicación");
         requireAllowed(
                 normalized,
                 POST_TYPES,
-                "El tipo de publicacion no es valido."
+                "El tipo de publicación no es válido."
         );
         return normalized;
     }
@@ -641,11 +649,11 @@ public class NetworkService {
         requireAllowed(
                 normalized,
                 VISIBILITIES,
-                "La visibilidad de la publicacion no es valida."
+                "La visibilidad de la publicación no es válida."
         );
         if ("UNIVERSIDAD".equals(normalized) && user.getIdUniversidad() == null) {
             throw new IllegalArgumentException(
-                    "Necesitas una universidad asociada para usar esta visibilidad."
+                    "Necesitás una universidad asociada para usar esta visibilidad."
             );
         }
         return normalized;
@@ -661,7 +669,7 @@ public class NetworkService {
 
     private String normalizedRequired(String value, String field) {
         if (value == null || value.isBlank()) {
-            throw new IllegalArgumentException("Selecciona " + field + ".");
+            throw new IllegalArgumentException("Elegí " + field + ".");
         }
         return value.trim().toUpperCase(Locale.ROOT);
     }
@@ -679,7 +687,7 @@ public class NetworkService {
     private Usuario requireUser(Integer userId) {
         return userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException(
-                        "El usuario indicado no existe."
+                        "No encontramos a esa persona."
                 ));
     }
 

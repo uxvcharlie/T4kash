@@ -1,20 +1,26 @@
 package com.t4kash.api;
 
+import org.hamcrest.Matchers;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.net.URI;
+
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -46,6 +52,31 @@ class ProdProfileIntegrationTest {
         mockMvc.perform(get("/api-docs")).andExpect(status().isNotFound());
         mockMvc.perform(get("/swagger-ui/index.html")).andExpect(status().isNotFound());
         mockMvc.perform(get("/api/health")).andExpect(status().isOk());
+    }
+
+    @Test
+    void encodedRoutesDoNotEscapeTheLimitByIp() throws Exception {
+        for (int attempt = 0; attempt < 20; attempt++) {
+            mockMvc.perform(encodedLogin()).andExpect(status().isUnauthorized());
+        }
+        mockMvc.perform(encodedLogin()).andExpect(status().isTooManyRequests());
+        mockMvc.perform(post("/api/auth/login")).andExpect(status().isTooManyRequests());
+    }
+
+    private static MockHttpServletRequestBuilder encodedLogin() {
+        return post(URI.create("/api/%61uth/login"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"correo\":\"nadie%d@example.com\",\"password\":\"Clave12345\"}"
+                        .formatted(System.nanoTime()));
+    }
+
+    /** Render termina TLS en su proxy: al API le llega HTTP con X-Forwarded-Proto. */
+    @Test
+    void sendsHstsWhenTheProxyReceivedHttps() throws Exception {
+        mockMvc.perform(get("/api/health").header("X-Forwarded-Proto", "https"))
+                .andExpect(header().string("Strict-Transport-Security", Matchers.startsWith("max-age=31536000")));
+        mockMvc.perform(get("/api/health"))
+                .andExpect(header().doesNotExist("Strict-Transport-Security"));
     }
 
     @Test

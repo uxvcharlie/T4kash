@@ -30,7 +30,7 @@ public class IdentityVerificationPolicyService {
     public void requireApproved(Integer userId, String action) {
         if (!isApproved(userId)) {
             throw new AccountNotVerifiedException(
-                    "Verifica tu identidad desde Perfil antes de " + action + "."
+                    "Verificá tu identidad desde Perfil antes de " + action + "."
             );
         }
     }

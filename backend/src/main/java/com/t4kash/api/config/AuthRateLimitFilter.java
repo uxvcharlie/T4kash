@@ -8,14 +8,18 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.server.PathContainer;
+import org.springframework.http.server.RequestPath;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.time.Clock;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 /**
  * Limita por IP las peticiones POST a {@code /api/auth/**}.
@@ -69,7 +73,25 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         return !"POST".equalsIgnoreCase(request.getMethod())
-                || !request.getRequestURI().startsWith("/api/auth/");
+                || !routedPath(request).startsWith("/api/auth/");
+    }
+
+    /**
+     * La ruta como la compara Spring al elegir el metodo: cada segmento decodificado y sin
+     * parametros ({@code ;v=1}). Con la URI cruda, {@code /api/%61uth/login} llegaba al inicio
+     * de sesion sin pasar por el limite. Ademas ignora barras repetidas y mayusculas: contar
+     * de mas no abre ningun hueco.
+     */
+    private static String routedPath(HttpServletRequest request) {
+        return RequestPath.parse(request.getRequestURI(), request.getContextPath())
+                .pathWithinApplication()
+                .elements()
+                .stream()
+                .filter(PathContainer.PathSegment.class::isInstance)
+                .map(segment -> ((PathContainer.PathSegment) segment).valueToMatch())
+                .filter(segment -> !segment.isEmpty())
+                .collect(Collectors.joining("/", "/", ""))
+                .toLowerCase(Locale.ROOT);
     }
 
     @Override
@@ -78,7 +100,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             FilterChain chain
     ) throws ServletException, IOException {
-        String path = request.getRequestURI();
+        String path = routedPath(request);
         String ip = clientIpResolver.resolve(request);
         long now = clock.millis();
 
@@ -87,7 +109,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             retryAfter = consume("email|" + ip, emailRequestsPerWindow, emailWindowMillis, now);
         }
         if (retryAfter > 0) {
-            reject(response, path, retryAfter);
+            reject(response, request.getRequestURI(), retryAfter);
             return;
         }
         chain.doFilter(request, response);
@@ -120,7 +142,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         response.setCharacterEncoding("UTF-8");
         response.getWriter().write("""
                 {"type":"about:blank","title":"Too Many Requests","status":429,\
-                "detail":"Demasiadas solicitudes. Intenta nuevamente en %d segundo(s).",\
+                "detail":"Demasiadas solicitudes. Intentá de nuevo en %d segundo(s).",\
                 "instance":"%s"}""".formatted(retryAfterSeconds, path.replace("\\", "").replace("\"", "")));
     }
 

@@ -75,7 +75,7 @@ public class AdminService {
     ) {
         Tarea task = tareaRepository.findById(taskId)
                 .orElseThrow(() -> new ResourceNotFoundException(
-                        "La publicacion indicada no existe."
+                        "No encontramos esa publicación."
                 ));
         String previousStatus = task.getEstadoTarea();
         TaskResponse cancelled = taskService.cancelTaskAsAdmin(taskId);

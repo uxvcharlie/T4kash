@@ -1,6 +1,7 @@
 package com.t4kash.api.marketplace.repository;
 
 import com.t4kash.api.marketplace.entity.ArchivoAdjunto;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
@@ -30,4 +31,6 @@ public interface ArchivoAdjuntoRepository extends JpaRepository<ArchivoAdjunto, 
             Integer idVerificacion,
             String estadoArchivo
     );
+
+    List<ArchivoAdjunto> findByEstadoArchivoOrderByIdArchivo(String estadoArchivo, Pageable pageable);
 }

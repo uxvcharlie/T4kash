@@ -11,6 +11,7 @@ import com.t4kash.api.marketplace.repository.TareaRepository;
 import com.t4kash.api.marketplace.repository.UsuarioRepository;
 import com.t4kash.api.marketplace.service.TaskService;
 import com.t4kash.api.moderation.dto.CreateTaskReportRequest;
+import com.t4kash.api.moderation.dto.CreateUserReportRequest;
 import com.t4kash.api.moderation.dto.ReportResponse;
 import com.t4kash.api.moderation.dto.ReviewReportRequest;
 import com.t4kash.api.moderation.entity.Reporte;
@@ -31,6 +32,8 @@ import java.util.stream.Collectors;
 @Service
 public class ReportService {
     private static final String REPORT_TYPE_TASK = "TAREA";
+    private static final String REPORT_TYPE_USER = "USUARIO";
+    private static final String ACTIVE_USER = "ACTIVO";
     private static final String REPORT_PENDING = "PENDIENTE";
     private static final String REPORT_RESOLVED = "RESUELTO";
     private static final String REPORT_DISMISSED = "DESCARTADO";
@@ -40,8 +43,8 @@ public class ReportService {
     private static final Map<String, String> CATEGORY_LABELS = Map.of(
             "CONTENIDO_INAPROPIADO", "Contenido inapropiado",
             "POSIBLE_ESTAFA", "Posible estafa",
-            "INFORMACION_FALSA", "Informacion falsa",
-            "PUBLICACION_DUPLICADA", "Publicacion duplicada",
+            "INFORMACION_FALSA", "Información falsa",
+            "PUBLICACION_DUPLICADA", "Publicación duplicada",
             "OTRO", "Otro motivo"
     );
 
@@ -74,12 +77,12 @@ public class ReportService {
         Tarea task = requireTask(taskId);
         if (task.getIdCliente().equals(currentUserId)) {
             throw new ForbiddenOperationException(
-                    "No puedes reportar una publicacion propia."
+                    "No podés reportar una publicación propia."
             );
         }
         if (TASK_CANCELLED.equalsIgnoreCase(task.getEstadoTarea())) {
             throw new ResourceConflictException(
-                    "La publicacion ya fue retirada del marketplace."
+                    "La publicación ya fue retirada."
             );
         }
         if (reportRepository.existsByIdUsuarioReportaAndIdTareaAndEstadoReporte(
@@ -88,7 +91,7 @@ public class ReportService {
                 REPORT_PENDING
         )) {
             throw new ResourceConflictException(
-                    "Ya tienes un reporte pendiente para esta publicacion."
+                    "Ya tenés un reporte pendiente para esta publicación."
             );
         }
 
@@ -103,7 +106,41 @@ public class ReportService {
         report.setFechaReporte(LocalDateTime.now());
         report.setTipoReporte(REPORT_TYPE_TASK);
         report.setCategoriaReporte(category);
-        return toResponse(reportRepository.save(report));
+        return toResponse(reportRepository.save(report)).forReporter();
+    }
+
+    @Transactional
+    public ReportResponse createUserReport(
+            Integer currentUserId,
+            Integer reportedUserId,
+            CreateUserReportRequest request
+    ) {
+        if (reportedUserId.equals(currentUserId)) {
+            throw new ForbiddenOperationException("No podés reportarte a vos mismo.");
+        }
+        userRepository.findById(reportedUserId)
+                .filter(user -> ACTIVE_USER.equalsIgnoreCase(user.getEstadoUsuario()))
+                .orElseThrow(() -> new ResourceNotFoundException("No encontramos a esa persona."));
+        String category = normalizeCategory(request.categoria());
+        if (reportRepository.existsByIdUsuarioReportaAndIdUsuarioReportadoAndTipoReporteAndEstadoReporte(
+                currentUserId,
+                reportedUserId,
+                REPORT_TYPE_USER,
+                REPORT_PENDING
+        )) {
+            throw new ResourceConflictException("Ya tenés un reporte pendiente sobre esta persona.");
+        }
+
+        Reporte report = new Reporte();
+        report.setIdUsuarioReporta(currentUserId);
+        report.setIdUsuarioReportado(reportedUserId);
+        report.setMotivo(CATEGORY_LABELS.get(category));
+        report.setDescripcion(clean(request.descripcion()));
+        report.setEstadoReporte(REPORT_PENDING);
+        report.setFechaReporte(LocalDateTime.now());
+        report.setTipoReporte(REPORT_TYPE_USER);
+        report.setCategoriaReporte(category);
+        return toResponse(reportRepository.save(report)).forReporter();
     }
 
     @Transactional(readOnly = true)
@@ -121,7 +158,7 @@ public class ReportService {
                 .findByIdUsuarioReportaOrderByFechaReporteDesc(
                         currentUserId,
                         PaginationSupport.page(page, size)
-                ));
+                )).stream().map(ReportResponse::forReporter).toList();
     }
 
     @Transactional(readOnly = true)
@@ -151,7 +188,7 @@ public class ReportService {
     ) {
         Reporte report = reportRepository.findById(reportId)
                 .orElseThrow(() -> new ResourceNotFoundException(
-                        "El reporte indicado no existe."
+                        "No encontramos ese reporte."
                 ));
         if (!REPORT_PENDING.equals(report.getEstadoReporte())) {
             throw new ResourceConflictException(
@@ -169,7 +206,7 @@ public class ReportService {
         }
         if (request.retirarPublicacion() && !REPORT_RESOLVED.equals(newStatus)) {
             throw new IllegalArgumentException(
-                    "Solo un reporte resuelto puede retirar una publicacion."
+                    "Solo un reporte resuelto puede retirar una publicación."
             );
         }
 
@@ -183,7 +220,7 @@ public class ReportService {
         if (request.retirarPublicacion()) {
             if (report.getIdTarea() == null) {
                 throw new ResourceConflictException(
-                        "El reporte no esta relacionado con una publicacion."
+                        "El reporte no es sobre una publicación."
                 );
             }
             Tarea task = requireTask(report.getIdTarea());
@@ -321,7 +358,7 @@ public class ReportService {
     private Tarea requireTask(Integer taskId) {
         return taskRepository.findById(taskId)
                 .orElseThrow(() -> new ResourceNotFoundException(
-                        "La publicacion indicada no existe."
+                        "No encontramos esa publicación."
                 ));
     }
 
@@ -331,7 +368,7 @@ public class ReportService {
                 : value.trim().toUpperCase(Locale.ROOT);
         if (!CATEGORY_LABELS.containsKey(category)) {
             throw new IllegalArgumentException(
-                    "Selecciona una categoria de reporte valida."
+                    "Elegí una categoría de reporte válida."
             );
         }
         return category;

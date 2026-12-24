@@ -4,10 +4,10 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 public record CreateTaskReportRequest(
-        @NotBlank(message = "Selecciona una categoria.")
+        @NotBlank(message = "Elegí una categoría.")
         String categoriaReporte,
 
-        @Size(max = 700, message = "La descripcion no puede superar 700 caracteres.")
+        @Size(max = 700, message = "La descripción no puede superar los 700 caracteres.")
         String descripcion
 ) {
 }

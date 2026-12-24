@@ -39,11 +39,11 @@ public class AuthenticatedUserService {
                 authorization == null ||
                 !authorization.regionMatches(true, 0, BEARER_PREFIX, 0, BEARER_PREFIX.length())
         ) {
-            throw new InvalidCredentialsException("Debes iniciar sesion.");
+            throw new InvalidCredentialsException("Tenés que iniciar sesión.");
         }
         String token = authorization.substring(BEARER_PREFIX.length()).trim();
         if (token.isBlank()) {
-            throw new InvalidCredentialsException("Debes iniciar sesion.");
+            throw new InvalidCredentialsException("Tenés que iniciar sesión.");
         }
         return token;
     }

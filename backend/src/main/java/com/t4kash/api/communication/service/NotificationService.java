@@ -7,8 +7,7 @@ import com.t4kash.api.communication.entity.TipoNotificacion;
 import com.t4kash.api.communication.repository.NotificacionRepository;
 import com.t4kash.api.exception.ForbiddenOperationException;
 import com.t4kash.api.exception.ResourceNotFoundException;
-import com.t4kash.api.marketplace.entity.Usuario;
-import com.t4kash.api.marketplace.repository.UsuarioRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,17 +17,14 @@ import java.util.List;
 @Service
 public class NotificationService {
     private final NotificacionRepository notificationRepository;
-    private final UsuarioRepository usuarioRepository;
-    private final FcmService fcmService;
+    private final ApplicationEventPublisher eventPublisher;
 
     public NotificationService(
             NotificacionRepository notificationRepository,
-            UsuarioRepository usuarioRepository,
-            FcmService fcmService
+            ApplicationEventPublisher eventPublisher
     ) {
         this.notificationRepository = notificationRepository;
-        this.usuarioRepository = usuarioRepository;
-        this.fcmService = fcmService;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -49,11 +45,13 @@ public class NotificationService {
         notification.setIdReferencia(referenceId);
         notificationRepository.save(notification);
 
-        Usuario usuarioDestino = usuarioRepository.findById(userId).orElse(null);
-        String token = usuarioDestino == null ? null : usuarioDestino.getFcmToken();
-        if (token != null && !token.isBlank()) {
-            fcmService.sendPushNotification(token, title, message);
-        }
+        eventPublisher.publishEvent(new PushNotification(
+                userId,
+                notification.getTitulo(),
+                notification.getMensaje(),
+                type,
+                referenceId
+        ));
     }
 
     @Transactional(readOnly = true)
@@ -82,11 +80,11 @@ public class NotificationService {
     public NotificationResponse markRead(Integer userId, Integer notificationId) {
         Notificacion notification = notificationRepository.findById(notificationId)
                 .orElseThrow(() -> new ResourceNotFoundException(
-                        "La notificacion indicada no existe."
+                        "No encontramos esa notificación."
                 ));
         if (!notification.getIdUsuario().equals(userId)) {
             throw new ForbiddenOperationException(
-                    "No puedes modificar notificaciones de otra cuenta."
+                    "No podés modificar notificaciones de otra cuenta."
             );
         }
         if (!notification.isLeida()) {

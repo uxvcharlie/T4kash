@@ -94,10 +94,10 @@ public class AuthSessionService {
         SesionUsuario sesion = requireActiveSession(rawToken);
         Usuario usuario = usuarioRepository.findById(sesion.getIdUsuario())
                 .orElseThrow(() -> new InvalidCredentialsException(
-                        "La cuenta de la sesion ya no existe."
+                        "La cuenta de la sesión ya no existe."
                 ));
         if (!ACTIVE_USER.equalsIgnoreCase(usuario.getEstadoUsuario())) {
-            throw new InvalidCredentialsException("La cuenta no se encuentra activa.");
+            throw new InvalidCredentialsException("La cuenta no está activa.");
         }
         return toUserResponse(usuario);
     }
@@ -108,8 +108,12 @@ public class AuthSessionService {
         sesion.setEstadoSesion("CERRADA");
         sesion.setFechaCierre(now());
         sesionRepository.save(sesion);
-        // El dispositivo deja de recibir las notificaciones de la cuenta que salio.
-        usuarioRepository.findById(sesion.getIdUsuario()).ifPresent(usuario -> {
+        forgetDevice(sesion.getIdUsuario());
+    }
+
+    /** El telefono deja de recibir las notificaciones de la cuenta que salio. */
+    private void forgetDevice(Integer userId) {
+        usuarioRepository.findById(userId).ifPresent(usuario -> {
             usuario.setFcmToken(null);
             usuarioRepository.save(usuario);
         });
@@ -122,6 +126,7 @@ public class AuthSessionService {
                     session.setFechaCierre(now);
                     sesionRepository.save(session);
                 });
+        forgetDevice(userId);
     }
 
     /**
@@ -152,20 +157,20 @@ public class AuthSessionService {
 
     private SesionUsuario requireActiveSession(String rawToken) {
         if (rawToken == null || rawToken.isBlank()) {
-            throw new InvalidCredentialsException("Debes iniciar sesion.");
+            throw new InvalidCredentialsException("Tenés que iniciar sesión.");
         }
 
         SesionUsuario sesion = sesionRepository
                 .findByTokenHashAndEstadoSesion(tokenService.hash(rawToken), ACTIVE_SESSION)
                 .orElseThrow(() -> new InvalidCredentialsException(
-                        "La sesion no es valida."
+                        "Tu sesión ya no es válida."
                 ));
 
         if (!sesion.getFechaExpiracion().isAfter(LocalDateTime.now())) {
             sesion.setEstadoSesion("EXPIRADA");
             sesion.setFechaCierre(now());
             sesionRepository.save(sesion);
-            throw new InvalidCredentialsException("La sesion ha expirado.");
+            throw new InvalidCredentialsException("Tu sesión venció. Iniciá sesión de nuevo.");
         }
         return sesion;
     }
@@ -217,11 +222,13 @@ public class AuthSessionService {
      */
     @Transactional
     public void actualizarTokenFirebase(Integer idUsuario, String token) {
-        Usuario usuario = usuarioRepository.findById(idUsuario)
-                .orElseThrow(() -> new ResourceNotFoundException("La cuenta de la sesion ya no existe."));
+        Usuario usuario = usuarioRepository.findByIdForUpdate(idUsuario)
+                .filter(cuenta -> ACTIVE_USER.equalsIgnoreCase(cuenta.getEstadoUsuario()))
+                .orElseThrow(() -> new ResourceNotFoundException("La cuenta de la sesión ya no existe."));
 
         String normalized = token == null ? null : token.trim();
         if (normalized != null && !normalized.isEmpty()) {
+            usuarioRepository.lockFcmToken(normalized);
             usuarioRepository.releaseFcmTokenFromOtherUsers(normalized, idUsuario);
         }
         usuario.setFcmToken(normalized == null || normalized.isEmpty() ? null : normalized);

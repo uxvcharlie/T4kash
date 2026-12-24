@@ -54,7 +54,7 @@ class FlywayBaselineIntegrationTest {
                 "SELECT version, type, success FROM flyway_schema_history ORDER BY installed_rank"
         );
 
-        assertThat(history).extracting(row -> row.get("version")).containsExactly("1", "2", "3", "4", "5");
+        assertThat(history).extracting(row -> row.get("version")).containsExactly("1", "2", "3", "4", "5", "6", "7");
         assertThat(history.get(0).get("type")).isEqualTo("BASELINE");
         assertThat(history.subList(1, history.size()))
                 .allMatch(row -> "SQL".equals(row.get("type")));
@@ -106,6 +106,21 @@ class FlywayBaselineIntegrationTest {
         assertThat(dates("""
                 SELECT fecha_inicio, fecha_entrega_esperada FROM trabajos_asignados WHERE id_trabajo = 824
                 """)).containsExactly("2026-12-01T13:00", "2026-12-01T16:00");
+    }
+
+    @Test
+    void fixesTheCatalogSpellingWithoutTouchingWhatSomeoneAlreadyEdited() {
+        assertThat(jdbcTemplate.queryForList(
+                "SELECT nombre_categoria FROM categorias_tarea WHERE id_categoria IN (1, 3) ORDER BY id_categoria",
+                String.class
+        )).containsExactly("Clases particulares", "Diseño");
+    }
+
+    @Test
+    void aRepeatedPushTokenStaysOnlyWithTheAccountThatUsedItLast() {
+        assertThat(jdbcTemplate.queryForList(
+                "SELECT id_usuario FROM usuarios WHERE fcm_token = 'token-repetido'", Integer.class
+        )).containsExactly(801);
     }
 
     private List<String> dates(String query) {

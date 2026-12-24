@@ -75,6 +75,22 @@ class AuthRateLimitFilterTest {
         assertThat(post(filter, "/api/auth/login", "203.0.113.7").getStatus()).isEqualTo(200);
     }
 
+    /** Spring decodifica la ruta antes de elegir el metodo: todas estas llegan al mismo inicio de sesion. */
+    @Test
+    void otherSpellingsOfTheSameRouteShareTheLimit() throws Exception {
+        for (String spelling : new String[] {
+                "/api/%61uth/login", "/api/auth/log%69n", "/%61pi/auth/login", "/api/auth/login;v=1",
+                "/api;x/auth/login", "//api/auth//login", "/api/AUTH/Login", "/api/auth/login/"
+        }) {
+            AuthRateLimitFilter filter = filter(1, 100);
+            assertThat(post(filter, "/api/auth/login", "203.0.113.7").getStatus()).isEqualTo(200);
+            assertThat(post(filter, spelling, "203.0.113.7").getStatus()).as(spelling).isEqualTo(429);
+        }
+        AuthRateLimitFilter filter = filter(100, 1);
+        assertThat(post(filter, "/api/auth/register", "203.0.113.7").getStatus()).isEqualTo(200);
+        assertThat(post(filter, "/api/auth/password/f%6Frgot", "203.0.113.7").getStatus()).isEqualTo(429);
+    }
+
     @Test
     void leavesOtherRoutesAndMethodsAlone() throws Exception {
         AuthRateLimitFilter filter = filter(1, 1);
