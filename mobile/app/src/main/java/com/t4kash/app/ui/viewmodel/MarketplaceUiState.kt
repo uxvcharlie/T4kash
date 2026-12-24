@@ -27,6 +27,8 @@ data class MarketplaceUiState(
     val myTasks: List<TaskDto> = emptyList(),
     val isLoadingMyTasks: Boolean = false,
     val myTasksError: String? = null,
+    /** Postulaciones sin decidir de mis publicaciones, por tarea. Falta la que no se pudo cargar. */
+    val pendingApplications: Map<Int, Int> = emptyMap(),
     /** Tareas pedidas por id: [tasks] solo trae las últimas publicadas. */
     val openedTasks: Map<Int, TaskDto> = emptyMap(),
     val loadingTaskId: Int? = null,
