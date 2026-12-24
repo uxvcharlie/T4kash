@@ -63,7 +63,7 @@ enum class NetworkFeedScope(
     val apiValue: String,
     val label: String
 ) {
-    FOR_YOU("PARA_TI", "Para ti"),
+    FOR_YOU("PARA_TI", "Para vos"),
     CONNECTIONS("CONEXIONES", "Conexiones"),
     UNIVERSITY("UNIVERSIDAD", "Universidad")
 }
