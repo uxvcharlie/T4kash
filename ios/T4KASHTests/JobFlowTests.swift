@@ -449,6 +449,54 @@ enum PaymentFixtures {
     }
 }
 
+/// Publicaciones propias y rol del cliente dentro del trabajo.
+@MainActor
+final class OwnWorkTests: XCTestCase {
+
+    override func setUp() {
+        super.setUp()
+        MockURLProtocol.reset()
+    }
+
+    override func tearDown() {
+        MockURLProtocol.reset()
+        super.tearDown()
+    }
+
+    func testPublicationsComeFromTheOwnTasksRoute() async {
+        MockURLProtocol.handler = { request in
+            let path = request.url?.path ?? ""
+            let json = path.hasSuffix("/tasks/mine")
+                ? "[\(TaskFixtures.json(id: 5, idCliente: 8))]"
+                : "[]"
+            return (HTTPURLResponse.make(url: request.url!, status: 200), Data(json.utf8))
+        }
+
+        let viewModel = WorkViewModel(
+            marketplace: MarketplaceRepository(client: TestFixtures.makeClient())
+        )
+        await viewModel.loadPublications()
+
+        XCTAssertEqual(viewModel.publications.value?.map(\.idTarea), [5])
+        XCTAssertFalse(MockURLProtocol.recorded.contains { $0.url?.path.hasSuffix("/api/tasks") == true })
+    }
+
+    func testJobDecodesWithAndWithoutTheClientFields() throws {
+        let base = #""idTrabajo": 1, "idTarea": 5, "idEstudiante": 7, "estadoTrabajo": "EN_PROCESO""#
+
+        let old = try JSONCoding.decoder.decode(Job.self, from: Data("{\(base)}".utf8))
+        XCTAssertNil(old.idCliente)
+        XCTAssertNil(old.tituloTarea)
+
+        let new = try JSONCoding.decoder.decode(
+            Job.self,
+            from: Data(#"{\#(base), "idCliente": 8, "tituloTarea": "Mover cajas"}"#.utf8)
+        )
+        XCTAssertEqual(new.idCliente, 8)
+        XCTAssertEqual(new.tituloTarea, "Mover cajas")
+    }
+}
+
 enum TaskFixtures {
     static func task(id: Int, idCliente: Int) -> TaskItem {
         TaskItem(

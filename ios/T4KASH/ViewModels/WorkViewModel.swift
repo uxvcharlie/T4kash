@@ -7,11 +7,9 @@ import Observation
 @Observable
 final class WorkViewModel {
     private let marketplace: MarketplaceRepository
-    private let currentUserId: Int
 
-    init(marketplace: MarketplaceRepository, currentUserId: Int) {
+    init(marketplace: MarketplaceRepository) {
         self.marketplace = marketplace
-        self.currentUserId = currentUserId
     }
 
     enum Section: String, CaseIterable, Identifiable {
@@ -72,30 +70,25 @@ final class WorkViewModel {
         }
     }
 
-    /// El backend no expone "mis tareas": se derivan del listado general
-    /// filtrando por `idCliente`, igual que hace Android.
     func loadPublications() async {
         if publications.value == nil { publications = .loading }
         do {
-            async let tasksRequest = marketplace.tasks(size: AppConfig.maximumPageSize)
+            async let tasksRequest = marketplace.myTasks(size: AppConfig.maximumPageSize)
             async let categoriesRequest = marketplace.categories()
 
-            let (allTasks, loadedCategories) = try await (tasksRequest, categoriesRequest)
+            let (mine, loadedCategories) = try await (tasksRequest, categoriesRequest)
             categories = loadedCategories
 
-            let mine = allTasks
-                .filter { $0.idCliente == currentUserId }
-                .sorted { ($0.fechaPublicacion ?? .distantPast) > ($1.fechaPublicacion ?? .distantPast) }
-
-            for task in allTasks { tasksById[task.idTarea] = task }
-            publications = .loaded(mine)
+            for task in mine { tasksById[task.idTarea] = task }
+            publications = .loaded(
+                mine.sorted { ($0.fechaPublicacion ?? .distantPast) > ($1.fechaPublicacion ?? .distantPast) }
+            )
         } catch {
             if let message = publications.fail(with: error) { actionError = message }
         }
     }
 
-    /// Carga los detalles de las tareas referenciadas por trabajos y postulaciones,
-    /// que solo traen el `idTarea`.
+    /// Carga los detalles de las tareas referenciadas por trabajos y postulaciones.
     private func cacheTasks(ids: [Int]) async {
         let missing = Set(ids).subtracting(tasksById.keys)
         guard !missing.isEmpty else { return }

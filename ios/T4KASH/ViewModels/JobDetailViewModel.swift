@@ -44,7 +44,7 @@ final class JobDetailViewModel {
 
     /// Roles dentro del trabajo: definen qué acciones se ofrecen.
     var isStudent: Bool { job.idEstudiante == currentUserId }
-    var isClient: Bool { task?.idCliente == currentUserId }
+    var isClient: Bool { (job.idCliente ?? task?.idCliente) == currentUserId }
 
     /// La última entrega manda: es la que se aprueba o devuelve.
     var latestDelivery: Delivery? { deliveries.value?.last }

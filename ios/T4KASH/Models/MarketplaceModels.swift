@@ -87,6 +87,9 @@ struct Job: Codable, Identifiable, Equatable {
     let estadoTrabajo: String
     let estudiante: PublicIdentity?
     let pago: Payment?
+    // Un servidor anterior no los envía.
+    var idCliente: Int? = nil
+    var tituloTarea: String? = nil
 
     var id: Int { idTrabajo }
     var estadoLegible: String { Domain.EstadoTrabajo.label(estadoTrabajo) }

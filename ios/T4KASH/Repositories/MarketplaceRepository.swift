@@ -21,6 +21,13 @@ struct MarketplaceRepository {
         )
     }
 
+    /// `GET /tasks/mine?page=&size=`: las propias, en cualquier estado.
+    func myTasks(page: Int = 0, size: Int = AppConfig.defaultPageSize) async throws -> [TaskItem] {
+        try await client.send(
+            .get("tasks/mine", query: ["page": "\(page)", "size": "\(min(size, AppConfig.maximumPageSize))"])
+        )
+    }
+
     /// `GET /tasks/{id}`
     func task(id: Int) async throws -> TaskItem {
         try await client.send(.get("tasks/\(id)"))

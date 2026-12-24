@@ -4,7 +4,6 @@ import SwiftUI
 /// publicaciones propias, que en Android son tres pantallas separadas.
 struct WorkHubView: View {
     @Environment(AppDependencies.self) private var dependencies
-    @Environment(SessionStore.self) private var session
 
     @State private var viewModel: WorkViewModel?
 
@@ -20,11 +19,8 @@ struct WorkHubView: View {
         .navigationTitle("Trabajos")
         .navigationBarTitleDisplayMode(.large)
         .onAppear {
-            guard viewModel == nil, let user = session.user else { return }
-            viewModel = WorkViewModel(
-                marketplace: dependencies.marketplace,
-                currentUserId: user.idUsuario
-            )
+            guard viewModel == nil else { return }
+            viewModel = WorkViewModel(marketplace: dependencies.marketplace)
         }
         .task { await viewModel?.loadAll() }
     }
@@ -85,7 +81,10 @@ struct WorkHubView: View {
                                     task: viewModel.task(for: job.idTarea)
                                 )
                             } label: {
-                                JobCard(job: job, taskTitle: viewModel.taskTitle(for: job.idTarea))
+                                JobCard(
+                                    job: job,
+                                    taskTitle: job.tituloTarea ?? viewModel.taskTitle(for: job.idTarea)
+                                )
                             }
                             .buttonStyle(.plain)
                         }
