@@ -69,6 +69,7 @@ fun jobStatusLabel(
     }
     "PAGO_EFECTIVO_PENDIENTE" -> T4StatusLabel("Efectivo por confirmar", T4StatusTone.PENDING)
     "FINALIZADO" -> T4StatusLabel("Finalizado", T4StatusTone.SUCCESS)
+    "CANCELADO" -> T4StatusLabel("Cancelado", T4StatusTone.NEUTRAL)
     "CANCELADO_DISPUTA" -> T4StatusLabel("Cancelado por disputa", T4StatusTone.NEUTRAL)
     else -> unknownStatus(code)
 }
@@ -88,6 +89,7 @@ fun paymentStatusLabel(code: String?): T4StatusLabel = when (code.normalizedCode
     "PAGO_REVOCADO" -> T4StatusLabel("Pago revocado", T4StatusTone.DANGER)
     "EN_DISPUTA" -> T4StatusLabel("En disputa", T4StatusTone.WARNING)
     "REEMBOLSADO" -> T4StatusLabel("Reembolsado", T4StatusTone.NEUTRAL)
+    "CANCELADO" -> T4StatusLabel("Cancelado", T4StatusTone.NEUTRAL)
     else -> unknownStatus(code)
 }
 
@@ -96,6 +98,7 @@ fun applicationStatusLabel(code: String?): T4StatusLabel = when (code.normalized
     "PENDIENTE" -> T4StatusLabel("Pendiente", T4StatusTone.PENDING)
     "ACEPTADA" -> T4StatusLabel("Aceptada", T4StatusTone.SUCCESS)
     "RECHAZADA" -> T4StatusLabel("Rechazada", T4StatusTone.DANGER)
+    "RETIRADA" -> T4StatusLabel("Retirada", T4StatusTone.NEUTRAL)
     "CANCELADA_TAREA" -> T4StatusLabel("Tarea cancelada", T4StatusTone.NEUTRAL)
     "CANCELADA_LIMITE" ->
         T4StatusLabel("Cancelada por límite de trabajos", T4StatusTone.NEUTRAL)
@@ -122,6 +125,13 @@ fun disputeStatusLabel(code: String?): T4StatusLabel = when (code.normalizedCode
     else -> unknownStatus(code)
 }
 
+/** Estado de un reembolso (`estadoReembolso`). */
+fun refundStatusLabel(code: String?): T4StatusLabel = when (code.normalizedCode()) {
+    "PENDIENTE" -> T4StatusLabel("Reembolso pendiente", T4StatusTone.PENDING)
+    "CONFIRMADO" -> T4StatusLabel("Reembolso confirmado", T4StatusTone.SUCCESS)
+    else -> unknownStatus(code)
+}
+
 /** Tipo de movimiento de la billetera (`tipoMovimiento`). */
 fun movementTypeLabel(code: String?): String = when (code.normalizedCode()) {
     "PAGO_CREADO" -> "Pago creado"
@@ -131,6 +141,9 @@ fun movementTypeLabel(code: String?): String = when (code.normalizedCode()) {
     "DISPUTA_ABIERTA" -> "Disputa abierta"
     "PAGO_LIBERADO_DISPUTA" -> "Pago liberado por disputa"
     "REEMBOLSO_CONFIRMADO" -> "Reembolso confirmado"
+    "PAGO_CANCELADO" -> "Pago cancelado"
+    "COBRO_DUPLICADO" -> "Cobro duplicado"
+    "COBRO_TRAS_CANCELACION" -> "Cobro de un trabajo cancelado"
     else -> humanizeCode(code, emptyValue = "Movimiento de pago")
 }
 

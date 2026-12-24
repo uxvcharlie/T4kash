@@ -4,7 +4,9 @@ import com.google.gson.Gson
 import com.t4kash.app.ui.model.ApplicationDto
 import com.t4kash.app.ui.model.CancelJobRequest
 import com.t4kash.app.ui.model.CategoryDto
+import com.t4kash.app.ui.model.DeliveryDto
 import com.t4kash.app.ui.model.JobDto
+import com.t4kash.app.ui.model.PaymentDisputeDto
 import com.t4kash.app.ui.model.PaymentDto
 import com.t4kash.app.ui.model.TaskDto
 import com.t4kash.app.ui.repository.MarketplaceRepository
@@ -236,6 +238,68 @@ class MarketplaceViewModelTest {
         assertNull(viewModel.uiState.processingPaymentId)
     }
 
+    @Test
+    fun acceptingAnApplication_saysWhichJobWasCreated() {
+        api.on("getApplications") { listOf(application("PENDIENTE")) }
+        api.on("acceptApplication") { job("PENDIENTE_PAGO", payment = "PENDIENTE_PAGO") }
+        viewModel.loadApplications(2)
+
+        viewModel.acceptApplication(viewModel.uiState.applications.single(), "PAGADITO")
+
+        assertEquals(1, viewModel.uiState.acceptedJobId)
+        assertEquals("ACEPTADA", viewModel.uiState.applications.single().estadoPostulacion)
+        viewModel.clearAcceptedJob()
+        assertNull(viewModel.uiState.acceptedJobId)
+    }
+
+    @Test
+    fun activeDeliveries_areLoadedOnlyForJobsInProgress() {
+        api.on("getJobs") {
+            listOf(job(), job("FINALIZADO").copy(idTrabajo = 5), job().copy(idTrabajo = 6))
+        }
+        api.on("getDeliveries") { (id) ->
+            if (id == 6) throw http(500, "")
+            listOf(delivery("ENVIADA"))
+        }
+        viewModel.refreshJobs()
+
+        viewModel.loadActiveDeliveries()
+
+        assertEquals(2, api.count("getDeliveries"))
+        assertEquals(setOf(1), viewModel.uiState.activeDeliveries.keys)
+        assertNull(viewModel.uiState.jobsError)
+    }
+
+    @Test
+    fun approvingADelivery_releasesThePaymentOnScreen() {
+        api.on("getJobs") { listOf(job(payment = "FONDOS_RETENIDOS")) }
+        api.on("approveDelivery") { delivery("APROBADA") }
+        viewModel.refreshJobs()
+
+        viewModel.approveDelivery(delivery("ENVIADA"))
+
+        val job = viewModel.uiState.jobs.single()
+        assertEquals("FINALIZADO", job.estadoTrabajo)
+        assertEquals("PAGO_LIBERADO", job.pago?.estadoPago)
+    }
+
+    @Test
+    fun openingADispute_updatesThePaymentOfTheJob() {
+        api.on("getJobs") { listOf(job(payment = "FONDOS_RETENIDOS")) }
+        viewModel.refreshJobs()
+        api.on("getJobs") { awaitCancellation() }
+        api.on("getWallet") { awaitCancellation() }
+        api.on("openPaymentDispute") {
+            Gson().fromJson("{}", PaymentDisputeDto::class.java)
+        }
+
+        viewModel.openPaymentDispute(3, "Motivo", "Descripción larga", "REEMBOLSO_CLIENTE")
+
+        assertEquals("EN_DISPUTA", viewModel.uiState.jobs.single().pago?.estadoPago)
+        assertNull(viewModel.uiState.openingDisputePaymentId)
+        assertNotNull(viewModel.uiState.paymentMessage)
+    }
+
     private fun http(code: Int, body: String) =
         HttpException(Response.error<Any>(code, body.toResponseBody()))
 
@@ -251,13 +315,18 @@ class MarketplaceViewModelTest {
         ).copy(pago = payment?.let(::payment))
 
     private fun payment(status: String): PaymentDto = Gson().fromJson(
-        """{"idPago":3,"idTrabajo":1,"metodoPago":"PAGADITO","estadoPago":"$status"}""",
+        """{"idPago":3,"idTrabajo":1,"proveedorPago":"PAGADITO","entornoPago":"SANDBOX","metodoPago":"PAGADITO","monedaCobro":"NIO","fechaCreacion":"","fechaActualizacion":"","estadoPago":"$status"}""",
         PaymentDto::class.java
     )
 
     private fun application(status: String): ApplicationDto = Gson().fromJson(
-        """{"idPostulacion":4,"idTarea":2,"idEstudiante":$USER,"estadoPostulacion":"$status","numeroIntento":1}""",
+        """{"idPostulacion":4,"idTarea":2,"idEstudiante":$USER,"fechaPostulacion":"","estadoPostulacion":"$status","numeroIntento":1}""",
         ApplicationDto::class.java
+    )
+
+    private fun delivery(status: String): DeliveryDto = Gson().fromJson(
+        """{"idEntrega":8,"idTrabajo":1,"descripcionEntrega":"","fechaEntrega":"","estadoEntrega":"$status","comentarios":[],"revisiones":[]}""",
+        DeliveryDto::class.java
     )
 
     private companion object {

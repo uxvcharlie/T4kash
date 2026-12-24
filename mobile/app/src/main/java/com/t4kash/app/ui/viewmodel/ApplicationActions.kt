@@ -217,11 +217,7 @@ internal class ApplicationActions(
                         jobs = listOf(result.data) + current.jobs.filterNot {
                             it.idTrabajo == result.data.idTrabajo
                         },
-                        applicationActionMessage = if (paymentMethod == "PAGADITO") {
-                            "Postulación aceptada. Completá el pago protegido desde Wallet."
-                        } else {
-                            "Postulación aceptada con pago presencial en efectivo."
-                        }
+                        acceptedJobId = result.data.idTrabajo
                     ).mapTask(result.data.idTarea) { it.copy(estadoTarea = "ASIGNADA") }
                 }
 
@@ -271,6 +267,10 @@ internal class ApplicationActions(
                 }
             }
         }
+    }
+
+    fun clearAcceptedJob() {
+        updateState { it.copy(acceptedJobId = null) }
     }
 
     fun clearActionMessage() {

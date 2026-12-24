@@ -224,7 +224,7 @@ class MarketplaceRepository(
     }
 
     suspend fun loadWallet(): ApiResult<WalletDto> {
-        return apiCall("No se pudo cargar tu Wallet.") {
+        return apiCall("No se pudo cargar tu billetera.") {
             api.getWallet()
         }
     }

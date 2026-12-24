@@ -17,6 +17,8 @@ import com.t4kash.app.ui.service.ApiErrorKind
 import com.t4kash.app.ui.service.ApiResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -36,6 +38,7 @@ class MarketplaceViewModel(
     private var homeJob: Job? = null
     private var myTasksJob: Job? = null
     private var jobsJob: Job? = null
+    private var activeDeliveriesJob: Job? = null
     private var walletJob: Job? = null
     private var quickTaskSearchJob: Job? = null
     private val applicationActions = ApplicationActions(
@@ -392,6 +395,10 @@ class MarketplaceViewModel(
         applicationActions.clearActionMessage()
     }
 
+    fun clearAcceptedJob() {
+        applicationActions.clearAcceptedJob()
+    }
+
     fun refreshJobs(force: Boolean = false) {
         syncSession()
         if (
@@ -427,9 +434,31 @@ class MarketplaceViewModel(
         }
     }
 
+    /**
+     * La lista de trabajos no dice si hay una entrega esperando revisión, y de eso depende a
+     * quién le toca seguir. Si alguna falla, ese trabajo queda sin el dato y no se avisa.
+     */
+    fun loadActiveDeliveries() {
+        syncSession()
+        activeDeliveriesJob?.cancel()
+        val jobIds = uiState.jobs
+            .filter { it.estadoTrabajo.equals("EN_PROCESO", ignoreCase = true) }
+            .map { it.idTrabajo }
+        activeDeliveriesJob = sessionScope.launch {
+            val loaded = jobIds
+                .map { jobId -> async { jobId to repository.loadDeliveries(jobId) } }
+                .awaitAll()
+                .mapNotNull { (jobId, result) ->
+                    (result as? ApiResult.Success)?.let { jobId to it.data }
+                }
+                .toMap()
+            updateState { it.copy(activeDeliveries = loaded) }
+        }
+    }
+
     fun cancelJob(jobId: Int, reason: String?) {
         jobActions.cancel(jobId, reason) {
-            // El pago también se cancela y Wallet lo muestra.
+            // El pago también se cancela y la billetera lo muestra.
             if (uiState.wallet != null) loadWallet(force = true)
         }
     }
@@ -548,7 +577,7 @@ class MarketplaceViewModel(
         if (payment.awaitsPagadito) refreshPayment(payment.idPago, silent = true)
     }
 
-    /** Lo mismo desde Wallet, donde el pago abierto no depende de un trabajo en pantalla. */
+    /** Lo mismo desde la billetera, donde el pago abierto no depende de un trabajo en pantalla. */
     fun refreshCheckoutPaymentOnReturn() {
         uiState.checkoutPaymentId?.let { refreshPayment(it, silent = true) }
     }
@@ -618,13 +647,19 @@ class MarketplaceViewModel(
                 )
             ) {
                 is ApiResult.Success -> {
-                    updateState {
-                        it.copy(
+                    updateState { current ->
+                        val disputed = current.jobs
+                            .firstNotNullOfOrNull { job ->
+                                job.pago?.takeIf { it.idPago == paymentId }
+                            }
+                            ?.copy(estadoPago = "EN_DISPUTA")
+                        (disputed?.let(current::withPayment) ?: current).copy(
                             openingDisputePaymentId = null,
-                            paymentMessage = "Disputa abierta; los fondos quedaron congelados."
+                            paymentMessage = "Disputa abierta. El dinero quedó congelado."
                         )
                     }
                     loadWallet(force = true)
+                    refreshJobs(force = true)
                 }
 
                 is ApiResult.Error -> updateState {

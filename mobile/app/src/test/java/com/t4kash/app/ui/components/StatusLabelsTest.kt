@@ -24,6 +24,7 @@ class StatusLabelsTest {
             "EN_PROCESO" to "En proceso",
             "PAGO_EFECTIVO_PENDIENTE" to "Efectivo por confirmar",
             "FINALIZADO" to "Finalizado",
+            "CANCELADO" to "Cancelado",
             "CANCELADO_DISPUTA" to "Cancelado por disputa"
         )
     }

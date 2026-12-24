@@ -292,6 +292,9 @@ fun NavGraph(
                 onBack = { navController.popBackStack() },
                 onOpenProfile = { username ->
                     navController.navigate(Routes.publicProfile(username))
+                },
+                onOpenJob = { jobId ->
+                    navController.navigate(Routes.jobDetails(jobId)) { launchSingleTop = true }
                 }
             )
         }
@@ -476,7 +479,10 @@ fun NavGraph(
             }
             WalletScreen(
                 viewModel = marketplaceViewModel,
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                onOpenJob = { jobId ->
+                    navController.navigate(Routes.jobDetails(jobId)) { launchSingleTop = true }
+                }
             )
         }
         composable(Routes.ASSIGNED_JOBS) {
