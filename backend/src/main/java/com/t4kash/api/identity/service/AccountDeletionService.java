@@ -143,7 +143,8 @@ public class AccountDeletionService {
                     SELECT 1 FROM pagos
                     WHERE id_estudiante = :id AND estado_pago = 'PAGO_LIBERADO' AND monto_estudiante > 0
                 )
-                """, "Tenés saldo disponible en tu billetera. Retiralo antes de eliminar tu cuenta.");
+                """, "Tenés saldo disponible en tu billetera y todavía no se puede retirar. "
+                + "Vas a poder eliminar tu cuenta cuando no te quede saldo.");
     }
 
     private void requireNone(Integer userId, String query, String message) {
