@@ -1,6 +1,7 @@
 package com.t4kash.app.ui.screen
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -46,6 +47,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -58,6 +62,8 @@ import com.t4kash.app.ui.components.keepVisibleAboveKeyboard
 import com.t4kash.app.ui.theme.T4Background
 import com.t4kash.app.ui.theme.T4Mint
 import com.t4kash.app.ui.theme.T4Primary
+import com.t4kash.app.ui.theme.T4PrimaryContainer
+import com.t4kash.app.ui.theme.T4PrimaryDark
 import com.t4kash.app.ui.theme.T4SurfaceVariant
 import com.t4kash.app.ui.theme.T4Text
 import com.t4kash.app.ui.theme.T4TextMuted
@@ -138,6 +144,18 @@ fun LoginScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = T4TextMuted
                 )
+                uiState.sessionNotice?.let { notice ->
+                    Text(
+                        text = notice,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = T4PrimaryDark,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(T4PrimaryContainer, MaterialTheme.shapes.medium)
+                            .padding(12.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                }
                 Spacer(modifier = Modifier.height(4.dp))
 
                 LoginField(

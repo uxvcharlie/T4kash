@@ -59,6 +59,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.t4kash.app.ui.components.ConnectionErrorState
 import com.t4kash.app.ui.components.AppPreferences
@@ -87,9 +90,6 @@ import com.t4kash.app.ui.theme.T4SurfaceVariant
 import com.t4kash.app.ui.theme.T4Text
 import com.t4kash.app.ui.theme.T4TextMuted
 import com.t4kash.app.ui.viewmodel.CommunicationViewModel
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 
 @Composable
 fun ChatScreen(
@@ -132,13 +132,13 @@ fun ChatScreen(
             T4BottomBar(
                 currentRoute = Routes.CHAT,
                 onNavigate = onNavigate,
-                onReselect = { viewModel.refreshOverview() }
+                onReselect = { viewModel.refreshOverview(force = true) }
             )
         }
     ) { innerPadding ->
         PullToRefreshBox(
             isRefreshing = state.isLoadingOverview,
-            onRefresh = viewModel::refreshOverview,
+            onRefresh = { viewModel.refreshOverview(force = true) },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
@@ -209,7 +209,7 @@ fun ChatScreen(
                     item {
                         ConnectionErrorState(
                             message = state.overviewError,
-                            onRetry = viewModel::refreshOverview
+                            onRetry = { viewModel.refreshOverview(force = true) }
                         )
                     }
                 } else if (
@@ -274,11 +274,10 @@ fun ConversationScreen(
     var draft by remember(conversationId) { mutableStateOf("") }
     var stickToBottom by remember(conversationId) { mutableStateOf(true) }
 
-    LaunchedEffect(conversationId) {
-        viewModel.loadMessages(conversationId)
-        while (currentCoroutineContext().isActive) {
-            delay(5_000)
-            viewModel.loadMessages(conversationId, silent = true)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(conversationId, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewModel.watchConversation(conversationId)
         }
     }
     LaunchedEffect(listState) {
@@ -402,7 +401,8 @@ fun ConversationScreen(
 @Composable
 fun NotificationsScreen(
     viewModel: CommunicationViewModel = viewModel(),
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenNotification: (NotificationDto) -> Unit
 ) {
     val state = viewModel.uiState
 
@@ -431,7 +431,7 @@ fun NotificationsScreen(
     ) { innerPadding ->
         PullToRefreshBox(
             isRefreshing = state.isLoadingOverview,
-            onRefresh = viewModel::refreshOverview,
+            onRefresh = { viewModel.refreshOverview(force = true) },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
@@ -451,7 +451,7 @@ fun NotificationsScreen(
                     item {
                         ConnectionErrorState(
                             message = state.overviewError,
-                            onRetry = viewModel::refreshOverview
+                            onRetry = { viewModel.refreshOverview(force = true) }
                         )
                     }
                 } else if (
@@ -477,6 +477,7 @@ fun NotificationsScreen(
                                 viewModel.markNotificationRead(
                                     notification.idNotificacion
                                 )
+                                onOpenNotification(notification)
                             }
                         )
                     }

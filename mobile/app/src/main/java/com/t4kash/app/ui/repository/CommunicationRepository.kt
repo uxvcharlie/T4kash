@@ -7,48 +7,32 @@ import com.t4kash.app.ui.model.NotificationDto
 import com.t4kash.app.ui.service.ApiResult
 import com.t4kash.app.ui.service.CommunicationApiService
 import com.t4kash.app.ui.service.RetrofitClient
-import kotlinx.coroutines.CancellationException
+import com.t4kash.app.ui.service.apiCall
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import org.json.JSONObject
-import retrofit2.HttpException
 
 class CommunicationRepository(
     private val api: CommunicationApiService =
         RetrofitClient.communicationApiService
 ) {
     suspend fun loadOverview(): ApiResult<CommunicationOverview> {
-        return try {
+        return apiCall("No se pudo cargar tu actividad.") {
             coroutineScope {
                 val conversations = async { api.getConversations() }
                 val notifications = async { api.getNotifications() }
-                ApiResult.Success(
-                    CommunicationOverview(
-                        conversations = conversations.await(),
-                        notifications = notifications.await()
-                    )
+                CommunicationOverview(
+                    conversations = conversations.await(),
+                    notifications = notifications.await()
                 )
             }
-        } catch (e: Exception) {
-            ApiResult.Error(
-                e.communicationApiMessage(
-                    "No se pudo cargar tu actividad."
-                )
-            )
         }
     }
 
     suspend fun loadMessages(
         conversationId: Int
     ): ApiResult<List<MessageDto>> {
-        return try {
-            ApiResult.Success(api.getMessages(conversationId))
-        } catch (e: Exception) {
-            ApiResult.Error(
-                e.communicationApiMessage(
-                    "No se pudieron cargar los mensajes."
-                )
-            )
+        return apiCall("No se pudieron cargar los mensajes.") {
+            api.getMessages(conversationId)
         }
     }
 
@@ -56,18 +40,10 @@ class CommunicationRepository(
         conversationId: Int,
         content: String
     ): ApiResult<MessageDto> {
-        return try {
-            ApiResult.Success(
-                api.sendMessage(
-                    conversationId,
-                    CreateMessageRequest(content)
-                )
-            )
-        } catch (e: Exception) {
-            ApiResult.Error(
-                e.communicationApiMessage(
-                    "No se pudo enviar el mensaje."
-                )
+        return apiCall("No se pudo enviar el mensaje.") {
+            api.sendMessage(
+                conversationId,
+                CreateMessageRequest(content)
             )
         }
     }
@@ -75,56 +51,22 @@ class CommunicationRepository(
     suspend fun markConversationRead(
         conversationId: Int
     ): ApiResult<Unit> {
-        return try {
+        return apiCall("No se pudo actualizar la lectura.") {
             api.markConversationRead(conversationId)
-            ApiResult.Success(Unit)
-        } catch (e: Exception) {
-            ApiResult.Error(
-                e.communicationApiMessage(
-                    "No se pudo actualizar la lectura."
-                )
-            )
         }
     }
 
     suspend fun markNotificationRead(
         notificationId: Int
     ): ApiResult<NotificationDto> {
-        return try {
-            ApiResult.Success(api.markNotificationRead(notificationId))
-        } catch (e: Exception) {
-            ApiResult.Error(
-                e.communicationApiMessage(
-                    "No se pudo actualizar la notificacion."
-                )
-            )
+        return apiCall("No se pudo actualizar la notificación.") {
+            api.markNotificationRead(notificationId)
         }
     }
 
     suspend fun markAllNotificationsRead(): ApiResult<Unit> {
-        return try {
+        return apiCall("No se pudieron actualizar las notificaciones.") {
             api.markAllNotificationsRead()
-            ApiResult.Success(Unit)
-        } catch (e: Exception) {
-            ApiResult.Error(
-                e.communicationApiMessage(
-                    "No se pudieron actualizar las notificaciones."
-                )
-            )
         }
     }
-}
-
-private fun Exception.communicationApiMessage(fallback: String): String {
-    if (this is CancellationException) throw this
-    if (this is HttpException) {
-        val detail = runCatching {
-            val body = response()?.errorBody()?.string().orEmpty()
-            JSONObject(body).optString("detail")
-        }.getOrNull()
-        if (!detail.isNullOrBlank()) {
-            return detail
-        }
-    }
-    return message?.takeIf { it.isNotBlank() } ?: fallback
 }

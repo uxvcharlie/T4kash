@@ -7,16 +7,40 @@ import org.junit.Test
 class RefreshPolicyTest {
 
     @Test
-    fun shouldRefresh_returnsFalseWhileTargetIsLoading() {
+    fun shouldRefresh_skipsAutomaticRefreshWhileTargetIsLoading() {
         val policy = RefreshPolicy()
 
         assertFalse(
+            policy.shouldRefresh(
+                target = RefreshTarget.HOME,
+                force = false,
+                isLoading = true
+            )
+        )
+    }
+
+    @Test
+    fun shouldRefresh_neverBlocksTheRetryButton() {
+        val policy = RefreshPolicy()
+        policy.markSuccessful(RefreshTarget.HOME)
+
+        assertTrue(
             policy.shouldRefresh(
                 target = RefreshTarget.HOME,
                 force = true,
                 isLoading = true
             )
         )
+    }
+
+    @Test
+    fun clear_forgetsTheRefreshesOfThePreviousAccount() {
+        val policy = RefreshPolicy(currentTimeMillis = { 5_000L })
+        policy.markSuccessful(RefreshTarget.HOME)
+
+        policy.clear()
+
+        assertTrue(policy.shouldRefresh(RefreshTarget.HOME, false, false))
     }
 
     @Test

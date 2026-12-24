@@ -12,8 +12,8 @@ import com.t4kash.app.ui.model.NetworkPostDto
 import com.t4kash.app.ui.model.UpdateNetworkPostRequest
 import com.t4kash.app.ui.repository.NetworkRepository
 import com.t4kash.app.ui.service.ApiResult
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 
 data class NetworkUiState(
     val posts: List<NetworkPostDto> = emptyList(),
@@ -33,17 +33,23 @@ data class NetworkUiState(
 )
 
 class NetworkViewModel(
-    private val repository: NetworkRepository = NetworkRepository()
+    private val repository: NetworkRepository = NetworkRepository(),
+    scope: CoroutineScope? = null,
+    currentUserId: () -> Int? = connectedUserId
 ) : ViewModel() {
     var uiState by mutableStateOf(NetworkUiState())
         private set
+
+    private val sessionScope = SessionScope(scope ?: viewModelScope, currentUserId) {
+        uiState = NetworkUiState()
+    }
 
     private var feedJob: Job? = null
     private var commentsJob: Job? = null
 
     fun refresh(showLoading: Boolean = uiState.posts.isEmpty()) {
         feedJob?.cancel()
-        feedJob = viewModelScope.launch {
+        feedJob = sessionScope.launch {
             uiState = uiState.copy(
                 isLoading = showLoading,
                 isRefreshing = !showLoading,
@@ -102,7 +108,7 @@ class NetworkViewModel(
     ) {
         val cleanContent = content.trim()
         if (cleanContent.isBlank() || uiState.isSubmitting) return
-        viewModelScope.launch {
+        sessionScope.launch {
             uiState = uiState.copy(
                 isSubmitting = true,
                 errorMessage = null,
@@ -143,9 +149,9 @@ class NetworkViewModel(
                         posts = updatedPosts.distinctBy { it.idPublicacion },
                         isSubmitting = false,
                         infoMessage = if (editingPostId == null) {
-                            "Publicacion creada."
+                            "Publicación creada."
                         } else {
-                            "Publicacion actualizada."
+                            "Publicación actualizada."
                         }
                     )
                     onSuccess()
@@ -164,7 +170,7 @@ class NetworkViewModel(
             when (val result = repository.deletePost(postId)) {
                 is ApiResult.Success -> uiState = uiState.copy(
                     posts = uiState.posts.filterNot { it.idPublicacion == postId },
-                    infoMessage = "Publicacion eliminada."
+                    infoMessage = "Publicación eliminada."
                 )
 
                 is ApiResult.Error -> showActionError(result.message)
@@ -202,7 +208,7 @@ class NetworkViewModel(
                     uiState = uiState.copy(
                         posts = posts,
                         infoMessage = if (result.data.guardada) {
-                            "Publicacion guardada."
+                            "Publicación guardada."
                         } else {
                             "Se quito de guardadas."
                         }
@@ -238,7 +244,7 @@ class NetworkViewModel(
                             listOf(result.data) + currentPosts
                         }
                     },
-                    infoMessage = "Publicacion compartida."
+                    infoMessage = "Publicación compartida."
                 )
 
                 is ApiResult.Error -> showActionError(result.message)
@@ -254,7 +260,7 @@ class NetworkViewModel(
             isLoadingComments = true,
             commentsError = null
         )
-        commentsJob = viewModelScope.launch {
+        commentsJob = sessionScope.launch {
             when (val result = repository.loadComments(post.idPublicacion)) {
                 is ApiResult.Success -> {
                     if (uiState.activeCommentsPost?.idPublicacion != post.idPublicacion) {
@@ -291,7 +297,7 @@ class NetworkViewModel(
         val post = uiState.activeCommentsPost ?: return
         val cleanContent = content.trim()
         if (cleanContent.isBlank() || uiState.isSubmittingComment) return
-        viewModelScope.launch {
+        sessionScope.launch {
             uiState = uiState.copy(
                 isSubmittingComment = true,
                 commentsError = null
@@ -327,7 +333,7 @@ class NetworkViewModel(
     fun updateComment(commentId: Int, content: String, onSuccess: () -> Unit) {
         val cleanContent = content.trim()
         if (cleanContent.isBlank() || uiState.isSubmittingComment) return
-        viewModelScope.launch {
+        sessionScope.launch {
             uiState = uiState.copy(isSubmittingComment = true, commentsError = null)
             when (val result = repository.updateComment(commentId, cleanContent)) {
                 is ApiResult.Success -> {
@@ -350,7 +356,7 @@ class NetworkViewModel(
 
     fun deleteComment(comment: NetworkCommentDto) {
         if (uiState.isSubmittingComment) return
-        viewModelScope.launch {
+        sessionScope.launch {
             uiState = uiState.copy(isSubmittingComment = true, commentsError = null)
             when (val result = repository.deleteComment(comment.idComentario)) {
                 is ApiResult.Success -> {
@@ -383,15 +389,12 @@ class NetworkViewModel(
         uiState = uiState.copy(errorMessage = null, infoMessage = null)
     }
 
-    fun clearSession() {
-        feedJob?.cancel()
-        commentsJob?.cancel()
-        uiState = NetworkUiState()
-    }
+    /** Borra los datos si la cuenta conectada ya no es la que los cargó. */
+    fun syncSession() = sessionScope.sync()
 
     private fun runPostAction(postId: Int, action: suspend () -> Unit) {
         if (postId in uiState.busyPostIds) return
-        viewModelScope.launch {
+        sessionScope.launch {
             uiState = uiState.copy(
                 busyPostIds = uiState.busyPostIds + postId,
                 errorMessage = null,

@@ -4,6 +4,7 @@ import com.t4kash.app.ui.model.ApplicationDto
 import com.t4kash.app.ui.model.AcceptApplicationRequest
 import com.t4kash.app.ui.model.AdminSummaryDto
 import com.t4kash.app.ui.model.AttachmentDto
+import com.t4kash.app.ui.model.CancelJobRequest
 import com.t4kash.app.ui.model.CategoryDto
 import com.t4kash.app.ui.model.CreateApplicationRequest
 import com.t4kash.app.ui.model.CreateDeliveryCommentRequest
@@ -47,6 +48,15 @@ interface MarketplaceApiService {
         @Query("page") page: Int = 0,
         @Query("size") size: Int = 50
     ): List<TaskDto>
+
+    @GET("tasks/mine")
+    suspend fun getMyTasks(
+        @Query("page") page: Int,
+        @Query("size") size: Int
+    ): List<TaskDto>
+
+    @GET("tasks/{taskId}")
+    suspend fun getTask(@Path("taskId") taskId: Int): TaskDto
 
     @POST("tasks")
     suspend fun createTask(@Body request: CreateTaskRequest): TaskDto
@@ -95,8 +105,19 @@ interface MarketplaceApiService {
         @Path("applicationId") applicationId: Int
     ): ApplicationDto
 
+    @POST("applications/{applicationId}/withdraw")
+    suspend fun withdrawApplication(
+        @Path("applicationId") applicationId: Int
+    ): ApplicationDto
+
     @GET("jobs")
     suspend fun getJobs(): List<JobDto>
+
+    @POST("jobs/{jobId}/cancel")
+    suspend fun cancelJob(
+        @Path("jobId") jobId: Int,
+        @Body request: CancelJobRequest
+    ): JobDto
 
     @GET("jobs/{jobId}/deliveries")
     suspend fun getDeliveries(

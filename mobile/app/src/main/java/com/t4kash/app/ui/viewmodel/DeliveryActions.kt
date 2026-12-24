@@ -8,12 +8,10 @@ import com.t4kash.app.ui.model.PendingAttachment
 import com.t4kash.app.ui.model.RequestDeliveryChangesRequest
 import com.t4kash.app.ui.repository.MarketplaceRepository
 import com.t4kash.app.ui.service.ApiResult
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 
 internal class DeliveryActions(
     private val repository: MarketplaceRepository,
-    private val scope: CoroutineScope,
+    private val scope: SessionScope,
     private val state: MarketplaceStateProvider,
     private val updateState: MarketplaceStateUpdater
 ) {

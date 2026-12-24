@@ -53,7 +53,6 @@ import com.t4kash.app.ui.components.EmptyState
 import com.t4kash.app.ui.components.StatusChip
 import com.t4kash.app.ui.components.T4PatternSurface
 import com.t4kash.app.ui.components.T4TopBar
-import com.t4kash.app.ui.session.UserSession
 import com.t4kash.app.ui.formatApiDateTime
 import com.t4kash.app.ui.formatNioCurrency
 import com.t4kash.app.ui.model.CategoryDto
@@ -86,9 +85,7 @@ fun MyPublicationsScreen(
         mutableStateOf(PublicationFilter.fromRoute(initialFilter).name)
     }
     val selectedFilter = PublicationFilter.valueOf(selectedFilterName)
-    val ownTasks = state.tasks
-        .filter { it.idCliente == UserSession.requireUserId() }
-        .sortedByDescending { it.fechaPublicacion }
+    val ownTasks = state.myTasks
     val filteredTasks = ownTasks.filter {
         selectedFilter.status == null ||
             it.estadoTarea.equals(selectedFilter.status, ignoreCase = true)
@@ -123,7 +120,7 @@ fun MyPublicationsScreen(
     }
 
     LaunchedEffect(Unit) {
-        viewModel.refresh()
+        viewModel.loadMyTasks()
     }
 
     Scaffold(
@@ -137,7 +134,7 @@ fun MyPublicationsScreen(
         }
     ) { innerPadding ->
         when {
-            state.isLoading && state.tasks.isEmpty() -> {
+            state.isLoadingMyTasks && ownTasks.isEmpty() -> {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -151,7 +148,7 @@ fun MyPublicationsScreen(
                 }
             }
 
-            state.errorMessage != null && state.tasks.isEmpty() -> {
+            state.myTasksError != null && ownTasks.isEmpty() -> {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -160,8 +157,8 @@ fun MyPublicationsScreen(
                     verticalArrangement = Arrangement.Center
                 ) {
                     ConnectionErrorState(
-                        message = state.errorMessage,
-                        onRetry = { viewModel.refresh(force = true) }
+                        message = state.myTasksError,
+                        onRetry = { viewModel.loadMyTasks(force = true) }
                     )
                 }
             }
@@ -217,7 +214,7 @@ fun MyPublicationsScreen(
                         }
                     }
 
-                    state.errorMessage?.let { error ->
+                    state.myTasksError?.let { error ->
                         item {
                             Text(
                                 text = error,

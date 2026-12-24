@@ -32,7 +32,9 @@ data class NotificationDto(
     val titulo: String,
     val mensaje: String,
     val leida: Boolean,
-    val fechaCreacion: String
+    val fechaCreacion: String,
+    val tipo: String? = null,
+    val idReferencia: Int? = null
 )
 
 data class CreateMessageRequest(

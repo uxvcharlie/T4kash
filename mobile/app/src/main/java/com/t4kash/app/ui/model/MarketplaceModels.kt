@@ -94,7 +94,17 @@ data class PaymentDto(
     val fechaConfirmacion: String?,
     val fechaLiberacion: String?,
     val puedePagar: Boolean
-)
+) {
+    /** Pagadito todavía puede cambiar este pago; los demás estados ya no dependen de él. */
+    val awaitsPagadito: Boolean
+        get() = metodoPago.equals("PAGADITO", ignoreCase = true) &&
+            estadoPago.uppercase() in PAGADITO_PENDING_STATES
+
+    private companion object {
+        val PAGADITO_PENDING_STATES =
+            setOf("PENDIENTE_PAGO", "PAGO_REGISTRADO", "PAGO_EN_VERIFICACION")
+    }
+}
 
 data class CheckoutDto(
     val idPago: Int,
@@ -188,7 +198,23 @@ data class JobDto(
     val fechaEntregaEsperada: String?,
     val estadoTrabajo: String,
     val estudiante: PublicIdentityDto?,
-    val pago: PaymentDto? = null
+    val pago: PaymentDto? = null,
+    val idCliente: Int? = null,
+    val tituloTarea: String? = null,
+    val cliente: PublicIdentityDto? = null
+) {
+    val displayTitle: String
+        get() = tituloTarea?.takeIf { it.isNotBlank() } ?: "Trabajo #$idTrabajo"
+
+    // Un servidor anterior no manda idCliente, pero el pago del trabajo sí lo trae.
+    fun isClient(userId: Int?): Boolean =
+        userId != null && (idCliente ?: pago?.idCliente) == userId
+
+    fun isStudent(userId: Int?): Boolean = userId != null && idEstudiante == userId
+}
+
+data class CancelJobRequest(
+    val motivo: String?
 )
 
 data class CreateDeliveryRequest(

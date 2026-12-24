@@ -96,6 +96,7 @@ fun WalletScreen(
 
     LaunchedEffect(Unit) {
         viewModel.loadWallet()
+        viewModel.refreshJobs()
     }
     LaunchedEffect(state.checkoutUrl) {
         state.checkoutUrl?.let { url ->
@@ -139,7 +140,7 @@ fun WalletScreen(
                 ) {
                     ConnectionErrorState(
                         message = state.walletError,
-                        onRetry = viewModel::loadWallet
+                        onRetry = { viewModel.loadWallet(force = true) }
                     )
                 }
             }
@@ -194,11 +195,9 @@ fun WalletScreen(
                         items(wallet.pagos, key = { it.idPago }) { payment ->
                             PaymentCard(
                                 payment = payment,
-                                taskTitle = state.tasks.firstOrNull {
-                                    it.idTarea == state.jobs.firstOrNull { job ->
-                                        job.idTrabajo == payment.idTrabajo
-                                    }?.idTarea
-                                }?.titulo,
+                                taskTitle = state.jobs.firstOrNull { job ->
+                                    job.idTrabajo == payment.idTrabajo
+                                }?.tituloTarea,
                                 processing = state.processingPaymentId == payment.idPago ||
                                     state.openingDisputePaymentId == payment.idPago,
                                 onPay = {

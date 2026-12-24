@@ -19,10 +19,8 @@ import com.t4kash.app.ui.model.VerifyLoginRequest
 import com.t4kash.app.ui.service.ApiResult
 import com.t4kash.app.ui.service.AuthApiService
 import com.t4kash.app.ui.service.RetrofitClient
-import java.net.SocketTimeoutException
-import kotlinx.coroutines.CancellationException
-import org.json.JSONObject
-import retrofit2.HttpException
+import com.t4kash.app.ui.service.SessionInterceptor
+import com.t4kash.app.ui.service.apiCall
 import com.t4kash.app.ui.model.FcmTokenRequest
 
 class AuthRepository(
@@ -96,8 +94,9 @@ class AuthRepository(
         api.updateUsername(UpdateUsernameRequest(username))
     }
 
-    suspend fun logout(): ApiResult<Unit> = execute {
-        api.logout()
+    /** Recibe el token porque la sesión local ya se borró cuando se avisa al servidor. */
+    suspend fun logout(token: String): ApiResult<Unit> = execute {
+        api.logout(SessionInterceptor.bearer(token))
     }
 
     suspend fun enviarTokenFCM(request: FcmTokenRequest): Boolean {
@@ -108,27 +107,7 @@ class AuthRepository(
             false
         }
     }
-    private suspend fun <T> execute(block: suspend () -> T): ApiResult<T> {
-        return try {
-            ApiResult.Success(block())
-        } catch (exception: Exception) {
-            ApiResult.Error(exception.authMessage())
-        }
-    }
-}
 
-private fun Exception.authMessage(): String {
-    if (this is CancellationException) throw this
-    if (this is SocketTimeoutException) {
-        return "La solicitud tardo demasiado. Intenta nuevamente."
-    }
-    if (this is HttpException) {
-        val detail = runCatching {
-            val body = response()?.errorBody()?.string().orEmpty()
-            JSONObject(body).optString("detail")
-        }.getOrNull()
-        if (!detail.isNullOrBlank()) return detail
-    }
-    return message?.takeIf { it.isNotBlank() }
-        ?: "No se pudo conectar con el servicio de identidad."
+    private suspend fun <T> execute(block: suspend () -> T): ApiResult<T> =
+        apiCall("No se pudo completar la solicitud. Intentá de nuevo.", block)
 }

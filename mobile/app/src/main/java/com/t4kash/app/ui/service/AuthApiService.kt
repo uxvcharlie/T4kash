@@ -20,6 +20,7 @@ import com.t4kash.app.ui.model.VerifyLoginRequest
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.PUT
 
@@ -70,7 +71,7 @@ interface AuthApiService {
     ): PublicProfileDto
 
     @POST("auth/logout")
-    suspend fun logout()
+    suspend fun logout(@Header("Authorization") authorization: String)
 
     @GET("identity/universities")
     suspend fun getUniversities(): List<UniversityDto>

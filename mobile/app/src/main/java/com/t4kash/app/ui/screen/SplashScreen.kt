@@ -40,6 +40,9 @@ import com.t4kash.app.ui.theme.T4Mint
 import com.t4kash.app.ui.theme.T4Surface
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+
+private const val MAX_WAKING_WAIT_MILLIS = 5_000L
 
 @Composable
 fun SplashScreen(
@@ -54,7 +57,9 @@ fun SplashScreen(
             // El API estaba dormido: se avisa en lugar de dejar la pantalla congelada.
             wakingServer = true
         }
-        warmUp.await()
+        // No se espera a que termine de arrancar: la lista muestra el avance y deja reintentar.
+        withTimeoutOrNull(MAX_WAKING_WAIT_MILLIS) { warmUp.await() }
+        warmUp.cancel()
         onFinished()
     }
 
@@ -137,7 +142,7 @@ fun SplashScreen(
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
                     text = if (wakingServer) {
-                        "Despertando el servidor...\nLa primera conexión puede tardar hasta un minuto."
+                        "Conectando con el servidor…"
                     } else {
                         "Preparando tu espacio..."
                     },

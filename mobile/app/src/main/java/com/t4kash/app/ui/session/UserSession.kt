@@ -3,9 +3,7 @@ package com.t4kash.app.ui.session
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 
 data class SessionUser(
     val id: Int,
@@ -51,13 +49,17 @@ object UserSession {
 
     private var preferences: SharedPreferences? = null
     private var secureTokenStore: SecureTokenStore? = null
-    private val mutableSession = MutableStateFlow<AuthSession?>(null)
+    private val state = SessionState()
 
-    val session: StateFlow<AuthSession?> = mutableSession.asStateFlow()
+    val session: StateFlow<AuthSession?> = state.session
     val current: AuthSession?
-        get() = mutableSession.value
+        get() = session.value
     val accessToken: String?
         get() = current?.token
+
+    /** `null` si no hay sesión: puede terminar en cualquier momento, también al dibujar. */
+    val currentUserId: Int?
+        get() = current?.user?.id
 
     fun initialize(context: Context) {
         if (preferences != null) return
@@ -67,10 +69,16 @@ object UserSession {
         )
         secureTokenStore = SecureTokenStore(requirePreferences())
         migrateLegacyToken()
-        mutableSession.value = readSession()
+        state.start(readSession())
     }
 
+    @Synchronized
     fun save(session: AuthSession) {
+        persist(session)
+        state.start(session)
+    }
+
+    private fun persist(session: AuthSession) {
         requireTokenStore().save(session.token)
         requirePreferences().edit {
             remove(KEY_TOKEN)
@@ -85,22 +93,30 @@ object UserSession {
             putString(KEY_ACCOUNT_STATUS, session.user.accountStatus)
             putStringSet(KEY_ROLES, session.user.roles)
         }
-        mutableSession.value = session
     }
 
+    /** No hace nada si [user] ya no es la cuenta conectada: su respuesta llegó tarde. */
+    @Synchronized
     fun updateUser(user: SessionUser) {
-        current?.let { save(it.copy(user = user)) }
+        state.update(user)?.let(::persist)
     }
 
+    @Synchronized
     fun clear() {
         requirePreferences().edit { clear() }
-        mutableSession.value = null
+        state.end()
     }
 
-    fun requireUserId(): Int {
-        return current?.user?.id
-            ?: error("No existe una sesion de usuario activa.")
+    /** El servidor rechazó [token]. Solo la primera respuesta de esa sesión la cierra. */
+    @Synchronized
+    fun expire(token: String) {
+        if (state.expire(token)) {
+            requirePreferences().edit { clear() }
+        }
     }
+
+    /** `true` si hay que explicar que la sesión venció. Responde así una sola vez. */
+    fun consumeExpiration(): Boolean = state.consumeExpiration()
 
     private fun readSession(): AuthSession? {
         val prefs = requirePreferences()
