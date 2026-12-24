@@ -73,6 +73,15 @@ public class SecurityConfig {
                 .requestCache(AbstractHttpConfigurer::disable)
                 .headers(headers -> headers
                         .frameOptions(frame -> frame.deny())
+                        // Render termina TLS en su proxy y al API le llega HTTP: sin mirar
+                        // X-Forwarded-Proto, Spring nunca enviaria HSTS. Quien falsifique el
+                        // encabezado solo consigue que su propio cliente exija HTTPS.
+                        .httpStrictTransportSecurity(hsts -> hsts
+                                .requestMatcher(request -> request.isSecure()
+                                        || "https".equalsIgnoreCase(request.getHeader("X-Forwarded-Proto")))
+                                .includeSubDomains(false)
+                                .maxAgeInSeconds(31_536_000)
+                        )
                         .contentSecurityPolicy(csp -> csp.policyDirectives(
                                 "default-src 'none'; frame-ancestors 'none'"
                         ))
@@ -95,11 +104,11 @@ public class SecurityConfig {
                         .authenticationEntryPoint((request, response, exception) -> {
                             Object reason = request.getAttribute(SessionTokenAuthenticationFilter.ERROR_ATTRIBUTE);
                             writeProblem(response, HttpStatus.UNAUTHORIZED, request.getRequestURI(),
-                                    reason == null ? "Debes iniciar sesion." : reason.toString());
+                                    reason == null ? "Tenés que iniciar sesión." : reason.toString());
                         })
                         .accessDeniedHandler((request, response, exception) ->
                                 writeProblem(response, HttpStatus.FORBIDDEN, request.getRequestURI(),
-                                        "Tu cuenta no tiene permiso para realizar esta accion."))
+                                        "Tu cuenta no tiene permiso para hacer esto."))
                 )
                 .addFilterBefore(
                         new SessionTokenAuthenticationFilter(authSessionService),

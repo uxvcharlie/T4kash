@@ -91,7 +91,7 @@ class ReportServiceTest {
         );
 
         assertEquals(
-                "No puedes reportar una publicacion propia.",
+                "No podés reportar una publicación propia.",
                 error.getMessage()
         );
     }
@@ -118,7 +118,7 @@ class ReportServiceTest {
         );
 
         assertEquals(
-                "Ya tienes un reporte pendiente para esta publicacion.",
+                "Ya tenés un reporte pendiente para esta publicación.",
                 error.getMessage()
         );
     }

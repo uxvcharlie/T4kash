@@ -13,6 +13,13 @@ public interface ReporteRepository extends JpaRepository<Reporte, Integer> {
             String estadoReporte
     );
 
+    boolean existsByIdUsuarioReportaAndIdUsuarioReportadoAndTipoReporteAndEstadoReporte(
+            Integer idUsuarioReporta,
+            Integer idUsuarioReportado,
+            String tipoReporte,
+            String estadoReporte
+    );
+
     List<Reporte> findByIdUsuarioReportaOrderByFechaReporteDesc(
             Integer idUsuarioReporta
     );

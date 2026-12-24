@@ -33,3 +33,7 @@ INSERT INTO trabajos_asignados (id_trabajo, id_tarea, id_estudiante, fecha_inici
 VALUES (824, 814, 802, '2026-12-01 19:00', '2026-12-01 22:00');
 INSERT INTO sesiones_usuario (id_usuario, token_hash, fecha_inicio, fecha_expiracion)
 VALUES (801, 'hash-previo', '2026-12-01 18:00', '2026-12-31 18:00');
+
+-- Una categoria renombrada a mano y un token de push repetido en dos cuentas (la 801 tiene la sesion).
+UPDATE categorias_tarea SET nombre_categoria = 'Clases particulares' WHERE id_categoria = 1;
+UPDATE usuarios SET fcm_token = 'token-repetido' WHERE id_usuario IN (801, 802);

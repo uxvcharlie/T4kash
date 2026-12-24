@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.HexFormat;
 import java.util.Locale;
@@ -34,6 +35,9 @@ public class IdentityVerificationService {
     private static final Set<String> ACTIVE_STATES = Set.of(
             "PENDIENTE", "EN_PROCESO", "EN_REVISION", "REQUIERE_ACCION"
     );
+    private static final String SUPERSEDED = "CANCELADA";
+    /** Pasado este tiempo se abre otra sesion: el enlace de Didit vence a los pocos dias. */
+    private static final Duration RESUMABLE_FOR = Duration.ofHours(24);
     private static final Set<String> ALLOWED_ORIGINS = Set.of(
             "PERFIL", "WALLET", "PAGO", "TRABAJO", "TAREA_RAPIDA", "ADMIN"
     );
@@ -81,13 +85,20 @@ public class IdentityVerificationService {
                 .orElseGet(IdentityVerificationStatusResponse::notStarted);
     }
 
+    /**
+     * Devuelve el enlace para verificar la identidad: el de la sesion que la persona dejo
+     * empezada, si sigue vigente, o el de una nueva.
+     *
+     * <p>Solo puede haber una sesion activa por cuenta (indice unico). La fila de la cuenta se
+     * bloquea para que dos toques seguidos no abran dos.
+     */
     @Transactional
     public IdentityVerificationSessionResponse start(Integer userId, String requestedOrigin) {
         String origin = normalizeOrigin(requestedOrigin);
-        Usuario user = requireUser(userId);
+        Usuario user = userRepository.findByIdForUpdate(userId).orElseThrow(this::accountNotFound);
         if (user.getUuidPublico() == null) {
             throw new ResourceConflictException(
-                    "La cuenta no tiene un identificador publico para iniciar la verificacion."
+                    "No pudimos preparar tu verificación. Escribinos para revisarla."
             );
         }
         Optional<VerificacionIdentidad> latest = verificationRepository
@@ -100,6 +111,14 @@ public class IdentityVerificationService {
                     APPROVED
             );
         }
+        Optional<VerificacionIdentidad> current = latest.filter(this::canBeResumed);
+        if (current.isPresent()) {
+            return new IdentityVerificationSessionResponse(
+                    current.get().getIdSesionProveedor(),
+                    current.get().getUrlVerificacion(),
+                    current.get().getEstadoVerificacion()
+            );
+        }
 
         DiditClient.CreatedSession created = diditClient.createSession(user.getUuidPublico());
         VerificacionIdentidad verification = verificationRepository
@@ -107,7 +126,7 @@ public class IdentityVerificationService {
                 .orElse(null);
         if (verification != null && !verification.getIdUsuario().equals(userId)) {
             throw new IdentityProviderException(
-                    "Didit devolvio una sesion asociada a otra cuenta."
+                    "No pudimos iniciar la verificación. Intentá de nuevo."
             );
         }
         if (verification == null) {
@@ -121,6 +140,7 @@ public class IdentityVerificationService {
         }
         verification.setIdFlujoProveedor(created.workflowId());
         verification.setVersionFlujo(created.workflowVersion());
+        verification.setUrlVerificacion(created.url());
         verification.setFechaActualizacion(LocalDateTime.now());
 
         if ("Approved".equalsIgnoreCase(created.status())) {
@@ -141,7 +161,7 @@ public class IdentityVerificationService {
         VerificacionIdentidad verification = verificationRepository
                 .findFirstByIdUsuarioOrderByFechaInicioDesc(userId)
                 .orElseThrow(() -> new ResourceNotFoundException(
-                        "Aun no has iniciado una verificacion de identidad."
+                        "Todavía no empezaste la verificación de identidad."
                 ));
         applyDecision(
                 verification,
@@ -239,16 +259,17 @@ public class IdentityVerificationService {
             DiditClient.Decision decision
     ) {
         if (!verification.getIdSesionProveedor().equals(decision.sessionId())) {
-            throw new IdentityProviderException("Didit devolvio una decision de otra sesion.");
+            throw new IdentityProviderException("No pudimos leer el resultado de la verificación. Intentá de nuevo.");
         }
         Usuario user = requireUser(verification.getIdUsuario());
         String expectedVendor = DiditClient.vendorData(user.getUuidPublico());
         if (!expectedVendor.equals(decision.vendorData())) {
             throw new IdentityProviderException(
-                    "Didit devolvio una decision asociada a otra identidad interna."
+                    "El resultado de la verificación no corresponde a tu cuenta."
             );
         }
 
+        boolean superseded = SUPERSEDED.equals(verification.getEstadoVerificacion());
         verification.setIdFlujoProveedor(decision.workflowId());
         verification.setVersionFlujo(decision.workflowVersion());
         verification.setFechaExpiracion(decision.expiresAt());
@@ -258,11 +279,18 @@ public class IdentityVerificationService {
         } else if ("RECHAZADA".equals(verification.getEstadoVerificacion())) {
             verification.setFechaDecision(LocalDateTime.now());
             verification.setMotivoResultado(
-                    "El proveedor no pudo aprobar la verificacion de identidad."
+                    "No se pudo aprobar la verificación de identidad."
             );
         } else {
             verification.setFechaDecision(null);
             verification.setMotivoResultado(null);
+        }
+        if (superseded && ACTIVE_STATES.contains(verification.getEstadoVerificacion())) {
+            // Didit sigue avisando de una sesion que ya se reemplazo: no vuelve a ser la activa.
+            verification.setEstadoVerificacion(SUPERSEDED);
+        }
+        if (!ACTIVE_STATES.contains(verification.getEstadoVerificacion())) {
+            verification.setUrlVerificacion(null);
         }
         verification.setFechaActualizacion(LocalDateTime.now());
     }
@@ -275,7 +303,7 @@ public class IdentityVerificationService {
             verification.setEstadoVerificacion("EN_REVISION");
             verification.setFechaDecision(null);
             verification.setMotivoResultado(
-                    "La decision aprobada no incluyo una referencia de documento."
+                    "Tu verificación necesita una revisión manual del documento."
             );
             return;
         }
@@ -291,7 +319,7 @@ public class IdentityVerificationService {
             verification.setFechaDecision(null);
             verification.setHuellaDocumento(null);
             verification.setMotivoResultado(
-                    "La identidad requiere una revision administrativa."
+                    "Tu identidad necesita una revisión de administración."
             );
             return;
         }
@@ -333,18 +361,28 @@ public class IdentityVerificationService {
                 )
                 .filter(item -> !item.getIdSesionProveedor().equals(newSessionId))
                 .ifPresent(item -> {
-                    item.setEstadoVerificacion("CANCELADA");
+                    item.setEstadoVerificacion(SUPERSEDED);
                     item.setEstadoProveedor("Superseded");
                     item.setFechaActualizacion(LocalDateTime.now());
-                    verificationRepository.save(item);
+                    item.setUrlVerificacion(null);
+                    // Hibernate inserta antes de actualizar: sin este flush, la sesion nueva
+                    // chocaba con la anterior, que en la base seguia activa.
+                    verificationRepository.saveAndFlush(item);
                 });
     }
 
+    private boolean canBeResumed(VerificacionIdentidad verification) {
+        return ACTIVE_STATES.contains(verification.getEstadoVerificacion())
+                && verification.getUrlVerificacion() != null
+                && verification.getFechaInicio().isAfter(LocalDateTime.now().minus(RESUMABLE_FOR));
+    }
+
     private Usuario requireUser(Integer userId) {
-        return userRepository.findById(userId)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "La cuenta autenticada ya no existe."
-                ));
+        return userRepository.findById(userId).orElseThrow(this::accountNotFound);
+    }
+
+    private ResourceNotFoundException accountNotFound() {
+        return new ResourceNotFoundException("La cuenta de la sesión ya no existe.");
     }
 
     private String normalizeOrigin(String value) {
@@ -352,7 +390,7 @@ public class IdentityVerificationService {
                 ? "PERFIL"
                 : value.trim().toUpperCase(Locale.ROOT);
         if (!ALLOWED_ORIGINS.contains(origin)) {
-            throw new IllegalArgumentException("El origen de la verificacion no es valido.");
+            throw new IllegalArgumentException("El origen de la verificación no es válido.");
         }
         return origin;
     }

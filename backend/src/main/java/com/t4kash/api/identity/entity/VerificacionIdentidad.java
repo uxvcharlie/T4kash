@@ -33,6 +33,10 @@ public class VerificacionIdentidad {
     @Column(name = "version_flujo")
     private Integer versionFlujo;
 
+    /** Enlace de Didit para seguir la sesion; solo existe mientras esta activa. */
+    @Column(name = "url_verificacion", length = 1000)
+    private String urlVerificacion;
+
     @Column(name = "origen_solicitud", nullable = false, length = 30)
     private String origenSolicitud;
 
@@ -106,6 +110,14 @@ public class VerificacionIdentidad {
 
     public void setVersionFlujo(Integer versionFlujo) {
         this.versionFlujo = versionFlujo;
+    }
+
+    public String getUrlVerificacion() {
+        return urlVerificacion;
+    }
+
+    public void setUrlVerificacion(String urlVerificacion) {
+        this.urlVerificacion = urlVerificacion;
     }
 
     public String getOrigenSolicitud() {

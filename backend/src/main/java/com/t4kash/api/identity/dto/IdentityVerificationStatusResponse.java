@@ -23,7 +23,7 @@ public record IdentityVerificationStatusResponse(
                 null,
                 false,
                 false,
-                "Verifica tu identidad para aceptar trabajos y utilizar Wallet.",
+                "Verificá tu identidad para aceptar trabajos y usar la billetera.",
                 null,
                 null,
                 null,

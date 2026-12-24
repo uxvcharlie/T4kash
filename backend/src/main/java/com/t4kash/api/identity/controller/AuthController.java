@@ -135,7 +135,7 @@ public class AuthController {
 
     private String bearerToken(String authorization) {
         if (authorization == null || !authorization.startsWith(BEARER_PREFIX)) {
-            throw new InvalidCredentialsException("Debes iniciar sesion.");
+            throw new InvalidCredentialsException("Tenés que iniciar sesión.");
         }
         return authorization.substring(BEARER_PREFIX.length()).trim();
     }
@@ -173,7 +173,7 @@ public class AuthController {
     ) {
         if (id == null || id.longValue() != user.idUsuario().longValue()) {
             throw new ForbiddenOperationException(
-                    "Solo puedes registrar el token de tu propia cuenta."
+                    "Solo podés registrar el token de tu propia cuenta."
             );
         }
         authSessionService.actualizarTokenFirebase(user.idUsuario(), request.getToken());

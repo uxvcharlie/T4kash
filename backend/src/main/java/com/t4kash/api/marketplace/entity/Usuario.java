@@ -7,11 +7,17 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.DynamicUpdate;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
 
+/**
+ * Solo se escriben las columnas que cambiaron: con la fila completa, una peticion que leyo la
+ * cuenta justo antes de que la eliminaran volveria a guardar los datos personales.
+ */
 @Entity
+@DynamicUpdate
 @Table(name = "usuarios")
 public class Usuario {
     @Id

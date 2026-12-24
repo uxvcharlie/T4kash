@@ -54,6 +54,7 @@ public class ReembolsoPago {
     public String getMoneda() { return moneda; }
     public String getMotivo() { return motivo; }
     public String getEstadoReembolso() { return estadoReembolso; }
+    public String getReferenciaProveedor() { return referenciaProveedor; }
     public LocalDateTime getFechaSolicitud() { return fechaSolicitud; }
     public LocalDateTime getFechaConfirmacion() { return fechaConfirmacion; }
     public void setIdPago(Integer value) { this.idPago = value; }

@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-t4kash}
       POSTGRES_USER: ${POSTGRES_USER:-t4kash}
@@ -8,7 +8,8 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      # Cada version mayor lleva su volumen: PostgreSQL 17 no arranca con los datos de la 16.
+      - postgres17_data:/var/lib/postgresql/data
       # El esquema lo crea Flyway al arrancar el API (backend/src/main/resources/db/migration).
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-t4kash} -d ${POSTGRES_DB:-t4kash}"]
@@ -36,4 +37,4 @@ services:
     restart: on-failure
 
 volumes:
-  postgres_data:
+  postgres17_data:

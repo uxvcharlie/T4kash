@@ -99,7 +99,7 @@ public class LoginSecurityService {
         long seconds = Math.max(1, Duration.between(now, lockedUntil).toSeconds());
         long minutes = Math.max(1, (seconds + 59) / 60);
         throw new TooManyAttemptsException(
-                "Demasiados intentos fallidos. Intenta nuevamente en "
+                "Demasiados intentos fallidos. Intentá de nuevo en "
                         + minutes
                         + " minuto(s)."
         );

@@ -21,6 +21,7 @@ import com.t4kash.api.marketplace.repository.ApplicationKeysProjection;
 import com.t4kash.api.marketplace.repository.PostulacionRepository;
 import com.t4kash.api.marketplace.repository.TrabajoAsignadoRepository;
 import com.t4kash.api.marketplace.repository.UsuarioEstudianteRepository;
+import com.t4kash.api.moderation.service.UserBlockService;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
@@ -63,6 +64,7 @@ public class ApplicationService {
     private final NotificationService notificationService;
     private final PaymentService paymentService;
     private final IdentityVerificationPolicyService identityVerificationPolicy;
+    private final UserBlockService userBlockService;
 
     @Autowired
     public ApplicationService(
@@ -73,7 +75,8 @@ public class ApplicationService {
             ConversationService conversationService,
             NotificationService notificationService,
             PaymentService paymentService,
-            IdentityVerificationPolicyService identityVerificationPolicy
+            IdentityVerificationPolicyService identityVerificationPolicy,
+            UserBlockService userBlockService
     ) {
         this.postulacionRepository = postulacionRepository;
         this.trabajoRepository = trabajoRepository;
@@ -83,6 +86,7 @@ public class ApplicationService {
         this.notificationService = notificationService;
         this.paymentService = paymentService;
         this.identityVerificationPolicy = identityVerificationPolicy;
+        this.userBlockService = userBlockService;
     }
 
     public ApplicationService(
@@ -95,7 +99,7 @@ public class ApplicationService {
     ) {
         this(
                 postulacionRepository, trabajoRepository, estudianteRepository,
-                taskService, conversationService, notificationService, null, null
+                taskService, conversationService, notificationService, null, null, null
         );
     }
 
@@ -139,20 +143,21 @@ public class ApplicationService {
         Tarea tarea = taskService.findTaskEntity(idTarea);
         if (taskService.closeExpiredTask(tarea, LocalDateTime.now())) {
             throw new ResourceConflictException(
-                    "El plazo de postulacion para esta tarea ya finalizo."
+                    "El plazo para postularse a esta tarea ya terminó."
             );
         }
         if (!ESTADO_TAREA_PUBLICADA.equals(tarea.getEstadoTarea())) {
-            throw new ResourceConflictException("La tarea no esta disponible para nuevas postulaciones.");
+            throw new ResourceConflictException("La tarea ya no recibe postulaciones.");
         }
         if (TaskService.TIPO_TAREA_RAPIDA.equalsIgnoreCase(tarea.getTipoOportunidad())) {
             throw new ResourceConflictException(
-                    "Las tareas rapidas se toman directamente desde el radar."
+                    "Las tareas rápidas se toman directamente desde el radar."
             );
         }
         if (tarea.getIdCliente().equals(currentUserId)) {
-            throw new ResourceConflictException("No puedes postularte a tu propia tarea.");
+            throw new ResourceConflictException("No podés postularte a tu propia tarea.");
         }
+        requireNoBlockBetween(currentUserId, tarea.getIdCliente());
         if (!estudianteRepository.existsById(currentUserId)) {
             throw new ForbiddenOperationException(
                     "Tu cuenta no tiene un perfil estudiantil activo."
@@ -160,7 +165,7 @@ public class ApplicationService {
         }
         if (activeJobs(currentUserId) >= MAX_ACTIVE_JOBS) {
             throw new ResourceConflictException(
-                    "Ya tienes dos trabajos en proceso. Finaliza uno antes de postularte."
+                    "Ya tenés dos trabajos en proceso. Terminá uno antes de postularte."
             );
         }
         Postulacion previous = postulacionRepository
@@ -202,39 +207,40 @@ public class ApplicationService {
         Tarea tarea = taskService.findTaskEntityForUpdate(idTarea);
         LocalDateTime now = LocalDateTime.now();
         if (taskService.closeExpiredTask(tarea, now)) {
-            throw new ResourceConflictException("Esta tarea rapida ya vencio.");
+            throw new ResourceConflictException("Esta tarea rápida ya venció.");
         }
         if (!TaskService.TIPO_TAREA_RAPIDA.equalsIgnoreCase(tarea.getTipoOportunidad())) {
-            throw new ResourceConflictException("La oportunidad indicada no es una tarea rapida.");
+            throw new ResourceConflictException("Esa oportunidad no es una tarea rápida.");
         }
         if (!ESTADO_TAREA_PUBLICADA.equals(tarea.getEstadoTarea())) {
-            throw new ResourceConflictException("Otra persona ya tomo esta tarea rapida.");
+            throw new ResourceConflictException("Otra persona ya tomó esta tarea rápida.");
         }
         if (tarea.getIdCliente().equals(currentUserId)) {
-            throw new ResourceConflictException("No puedes tomar tu propia tarea.");
+            throw new ResourceConflictException("No podés tomar tu propia tarea.");
         }
+        requireNoBlockBetween(currentUserId, tarea.getIdCliente());
         estudianteRepository.findByIdForUpdate(currentUserId)
                 .orElseThrow(() -> new ForbiddenOperationException(
                         "Tu cuenta no tiene un perfil estudiantil activo."
                 ));
         if (activeJobs(currentUserId) >= MAX_ACTIVE_JOBS) {
             throw new ResourceConflictException(
-                    "Ya tienes dos trabajos en proceso. Finaliza uno antes de tomar otra tarea."
+                    "Ya tenés dos trabajos en proceso. Terminá uno antes de tomar otra tarea."
             );
         }
         if (trabajoRepository.findByIdTarea(idTarea).isPresent()) {
-            throw new ResourceConflictException("Otra persona ya tomo esta tarea rapida.");
+            throw new ResourceConflictException("Otra persona ya tomó esta tarea rápida.");
         }
         requireVerifiedAssignmentParticipants(
                 currentUserId,
                 tarea.getIdCliente(),
-                "tomar una tarea rapida"
+                "tomar una tarea rápida"
         );
 
         Postulacion postulacion = new Postulacion();
         postulacion.setIdTarea(idTarea);
         postulacion.setIdEstudiante(currentUserId);
-        postulacion.setMensaje("Tarea rapida tomada desde el radar.");
+        postulacion.setMensaje("Tarea rápida tomada desde el radar.");
         postulacion.setPrecioPropuesto(tarea.getPresupuesto());
         postulacion.setFechaPostulacion(now);
         postulacion.setEstadoPostulacion(ESTADO_POSTULACION_ACEPTADA);
@@ -315,19 +321,20 @@ public class ApplicationService {
         if (!ESTADO_POSTULACION_PENDIENTE.equals(postulacion.getEstadoPostulacion())) {
             throw new ResourceConflictException("Solo se pueden aceptar postulaciones pendientes.");
         }
+        requireNoBlockBetween(currentUserId, postulacion.getIdEstudiante());
         if (trabajoRepository.findByIdTarea(postulacion.getIdTarea()).isPresent()) {
             throw new ResourceConflictException("Esta tarea ya tiene un trabajo asignado.");
         }
         long currentJobs = activeJobs(postulacion.getIdEstudiante());
         if (currentJobs >= MAX_ACTIVE_JOBS) {
             throw new ResourceConflictException(
-                    "El estudiante ya alcanzo el limite de dos trabajos en proceso."
+                    "El estudiante ya llegó al límite de dos trabajos en proceso."
             );
         }
         requireVerifiedAssignmentParticipants(
                 postulacion.getIdEstudiante(),
                 currentUserId,
-                "aceptar una postulacion"
+                "aceptar una postulación"
         );
 
         postulacion.setEstadoPostulacion(ESTADO_POSTULACION_ACEPTADA);
@@ -416,7 +423,7 @@ public class ApplicationService {
     }
 
     private ResourceNotFoundException applicationNotFound() {
-        return new ResourceNotFoundException("La postulacion indicada no existe.");
+        return new ResourceNotFoundException("No encontramos esa postulación.");
     }
 
     private void rejectRemainingApplications(Postulacion acceptedApplication) {
@@ -456,12 +463,12 @@ public class ApplicationService {
         }
         if (ESTADO_POSTULACION_PENDIENTE.equals(previous.getEstadoPostulacion())) {
             throw new ResourceConflictException(
-                    "Ya tienes una postulacion pendiente para esta tarea."
+                    "Ya tenés una postulación pendiente para esta tarea."
             );
         }
         if (ESTADO_POSTULACION_ACEPTADA.equals(previous.getEstadoPostulacion())) {
             throw new ResourceConflictException(
-                    "Tu postulacion para esta tarea ya fue aceptada."
+                    "Tu postulación para esta tarea ya fue aceptada."
             );
         }
         if (ESTADO_POSTULACION_CANCELADA_TAREA.equals(
@@ -472,10 +479,16 @@ public class ApplicationService {
         int nextAttempt = previous.getNumeroIntento() + 1;
         if (nextAttempt > MAX_APPLICATION_ATTEMPTS) {
             throw new ResourceConflictException(
-                    "Ya utilizaste los tres intentos permitidos para esta tarea."
+                    "Ya usaste los tres intentos permitidos para esta tarea."
             );
         }
         return nextAttempt;
+    }
+
+    private void requireNoBlockBetween(Integer oneUserId, Integer otherUserId) {
+        if (userBlockService != null) {
+            userBlockService.requireNoBlockBetween(oneUserId, otherUserId);
+        }
     }
 
     private long activeJobs(Integer studentId) {

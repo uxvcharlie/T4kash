@@ -133,6 +133,22 @@ class IdentityVerificationServiceTest {
         verify(diditClient, never()).getDecision(any());
     }
 
+    @ParameterizedTest
+    @CsvSource({"In Progress,CANCELADA", "In Review,CANCELADA", "Approved,APROBADA"})
+    void lateWebhookDoesNotReactivateAReplacedSession(String providerStatus, String expectedStatus) {
+        verification.setEstadoVerificacion("CANCELADA");
+        when(verificationRepository.findByIdSesionProveedor(SESSION_ID))
+                .thenReturn(Optional.of(verification));
+        when(webhookRepository.findByClaveIdempotencia(anyString()))
+                .thenReturn(Optional.empty());
+        when(userRepository.findById(1)).thenReturn(Optional.of(user()));
+        when(diditClient.getDecision(SESSION_ID)).thenReturn(decision(providerStatus));
+
+        service.processWebhook(webhookBody(), webhookHeaders());
+
+        assertEquals(expectedStatus, verification.getEstadoVerificacion());
+    }
+
     @Test
     void providerFailureMarksWebhookForRetry() {
         when(verificationRepository.findByIdSesionProveedor(SESSION_ID))

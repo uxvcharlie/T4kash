@@ -22,7 +22,6 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -30,36 +29,6 @@ import java.util.stream.Collectors;
 public class AttachmentService {
     public static final long MAX_FILE_SIZE = 10L * 1024L * 1024L;
     private static final String ACTIVE_STATUS = "ACTIVO";
-    private static final Set<String> ALLOWED_EXTENSIONS = Set.of(
-            "pdf", "png", "jpg", "jpeg", "webp", "txt", "doc", "docx", "zip"
-    );
-    private static final Set<String> ALLOWED_MIME_TYPES = Set.of(
-            "application/pdf",
-            "image/png",
-            "image/jpeg",
-            "image/webp",
-            "text/plain",
-            "application/msword",
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            "application/zip",
-            "application/x-zip-compressed",
-            "application/octet-stream"
-    );
-    private static final Map<String, String> MIME_BY_EXTENSION = Map.ofEntries(
-            Map.entry("pdf", "application/pdf"),
-            Map.entry("png", "image/png"),
-            Map.entry("jpg", "image/jpeg"),
-            Map.entry("jpeg", "image/jpeg"),
-            Map.entry("webp", "image/webp"),
-            Map.entry("txt", "text/plain"),
-            Map.entry("doc", "application/msword"),
-            Map.entry(
-                    "docx",
-                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            ),
-            Map.entry("zip", "application/zip")
-    );
-
     private static final String PUBLISHED_TASK = "PUBLICADA";
 
     private final ArchivoAdjuntoRepository archivoRepository;
@@ -219,7 +188,7 @@ public class AttachmentService {
         ArchivoAdjunto attachment = archivoRepository.findById(attachmentId)
                 .filter(file -> ACTIVE_STATUS.equals(file.getEstadoArchivo()))
                 .orElseThrow(() -> new ResourceNotFoundException(
-                        "El archivo adjunto indicado no existe."
+                        "No encontramos ese archivo."
                 ));
         requireAttachmentAccess(attachment, userId, administrator);
         return new DownloadedAttachment(
@@ -239,12 +208,7 @@ public class AttachmentService {
     ) {
         ValidatedFile validated = validate(file);
         String objectPath = folder + "/" + UUID.randomUUID() + "-" + validated.safeName();
-        byte[] content;
-        try {
-            content = file.getBytes();
-        } catch (IOException ex) {
-            throw new IllegalArgumentException("No se pudo leer el archivo seleccionado.");
-        }
+        byte[] content = validated.content();
 
         objectStorage.upload(objectPath, validated.mimeType(), content);
         try {
@@ -270,7 +234,7 @@ public class AttachmentService {
 
     private ValidatedFile validate(MultipartFile file) {
         if (file == null || file.isEmpty()) {
-            throw new IllegalArgumentException("Selecciona un archivo con contenido.");
+            throw new IllegalArgumentException("Elegí un archivo con contenido.");
         }
         if (file.getSize() > MAX_FILE_SIZE) {
             throw new IllegalArgumentException("El archivo no puede superar los 10 MB.");
@@ -278,23 +242,29 @@ public class AttachmentService {
 
         String originalName = cleanOriginalName(file.getOriginalFilename());
         String extension = extensionOf(originalName);
-        if (!ALLOWED_EXTENSIONS.contains(extension)) {
-            throw new IllegalArgumentException(
-                    "Tipo de archivo no permitido. Usa PDF, imagen, TXT, Word o ZIP."
-            );
+        AttachmentFormat format = AttachmentFormat.ofExtension(extension)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Tipo de archivo no permitido. Usá PDF, imagen, TXT, Word o ZIP."
+                ));
+        byte[] content;
+        try {
+            content = file.getBytes();
+        } catch (IOException ex) {
+            throw new IllegalArgumentException("No se pudo leer el archivo. Probá de nuevo.");
         }
-
-        String mimeType = normalizeMime(file.getContentType(), extension);
-        if (!ALLOWED_MIME_TYPES.contains(mimeType)) {
+        if (!format.declaredAs(file.getContentType()) || !format.matches(content)) {
             throw new IllegalArgumentException(
-                    "El tipo MIME del archivo no esta permitido."
+                    "El contenido del archivo no corresponde a un ." + extension
+                            + ". Guardalo de nuevo en su formato y volvé a subirlo."
             );
         }
         return new ValidatedFile(
                 originalName,
                 sanitizeFileName(originalName),
                 extension,
-                mimeType
+                // El que confirma el contenido, no el que declaro el cliente.
+                format.mimeType(),
+                content
         );
     }
 
@@ -302,7 +272,7 @@ public class AttachmentService {
         String name = value == null ? "" : value.replace('\\', '/');
         name = name.substring(name.lastIndexOf('/') + 1).trim();
         if (name.isBlank()) {
-            throw new IllegalArgumentException("El archivo debe tener un nombre valido.");
+            throw new IllegalArgumentException("El archivo debe tener un nombre válido.");
         }
         return name.length() > 255 ? name.substring(name.length() - 255) : name;
     }
@@ -321,19 +291,6 @@ public class AttachmentService {
             return "";
         }
         return fileName.substring(dot + 1).toLowerCase(Locale.ROOT);
-    }
-
-    private String normalizeMime(String contentType, String extension) {
-        String mime = contentType == null ? "" : contentType;
-        int separator = mime.indexOf(';');
-        if (separator >= 0) {
-            mime = mime.substring(0, separator);
-        }
-        mime = mime.trim().toLowerCase(Locale.ROOT);
-        if (mime.isBlank() || "application/octet-stream".equals(mime)) {
-            return MIME_BY_EXTENSION.getOrDefault(extension, "application/octet-stream");
-        }
-        return mime;
     }
 
     private void requireAttachmentAccess(
@@ -359,7 +316,7 @@ public class AttachmentService {
             );
         }
         throw new ForbiddenOperationException(
-                "El archivo no esta asociado a un recurso accesible."
+                "No podés ver este archivo."
         );
     }
 
@@ -414,21 +371,21 @@ public class AttachmentService {
     private Tarea findTask(Integer taskId) {
         return tareaRepository.findById(taskId)
                 .orElseThrow(() -> new ResourceNotFoundException(
-                        "La tarea indicada no existe."
+                        "No encontramos esa tarea."
                 ));
     }
 
     private Entrega findDelivery(Integer deliveryId) {
         return entregaRepository.findById(deliveryId)
                 .orElseThrow(() -> new ResourceNotFoundException(
-                        "La entrega indicada no existe."
+                        "No encontramos esa entrega."
                 ));
     }
 
     private TrabajoAsignado findJob(Integer jobId) {
         return trabajoRepository.findById(jobId)
                 .orElseThrow(() -> new ResourceNotFoundException(
-                        "El trabajo indicado no existe."
+                        "No encontramos ese trabajo."
                 ));
     }
 
@@ -436,7 +393,8 @@ public class AttachmentService {
             String originalName,
             String safeName,
             String extension,
-            String mimeType
+            String mimeType,
+            byte[] content
     ) {
     }
 }
