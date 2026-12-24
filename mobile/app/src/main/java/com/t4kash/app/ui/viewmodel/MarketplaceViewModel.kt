@@ -37,6 +37,7 @@ class MarketplaceViewModel(
     }
     private var homeJob: Job? = null
     private var myTasksJob: Job? = null
+    private var pendingApplicationsJob: Job? = null
     private var jobsJob: Job? = null
     private var activeDeliveriesJob: Job? = null
     private var walletJob: Job? = null
@@ -166,6 +167,37 @@ class MarketplaceViewModel(
                     )
                 }
             }
+        }
+    }
+
+    /**
+     * `/tasks/mine` no dice cuántas postulaciones esperan respuesta, así que se pregunta tarea
+     * por tarea. Solo las más nuevas que todavía pueden tener alguna, para no saturar la red.
+     */
+    fun loadPendingApplications() {
+        syncSession()
+        pendingApplicationsJob?.cancel()
+        val taskIds = uiState.myTasks
+            .filter { task ->
+                !task.tipoOportunidad.equals("RAPIDA", ignoreCase = true) &&
+                    (task.estadoTarea.equals("PUBLICADA", ignoreCase = true) ||
+                        task.estadoTarea.equals("CERRADA", ignoreCase = true))
+            }
+            .take(MAX_PENDING_APPLICATION_TASKS)
+            .map { it.idTarea }
+        pendingApplicationsJob = sessionScope.launch {
+            val counts = taskIds
+                .map { taskId -> async { taskId to repository.loadApplications(taskId) } }
+                .awaitAll()
+                .mapNotNull { (taskId, result) ->
+                    (result as? ApiResult.Success)?.let { loaded ->
+                        taskId to loaded.data.count {
+                            it.estadoPostulacion.equals("PENDIENTE", ignoreCase = true)
+                        }
+                    }
+                }
+                .toMap()
+            updateState { it.copy(pendingApplications = counts) }
         }
     }
 
@@ -1073,6 +1105,7 @@ class MarketplaceViewModel(
 
     private companion object {
         const val SLOW_LOAD_MILLIS = 4_000L
+        const val MAX_PENDING_APPLICATION_TASKS = 20
     }
 }
 

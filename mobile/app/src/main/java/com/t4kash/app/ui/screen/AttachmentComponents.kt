@@ -6,17 +6,17 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.database.Cursor
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.provider.OpenableColumns
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -24,13 +24,9 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.InsertDriveFile
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,13 +48,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.t4kash.app.BuildConfig
+import com.t4kash.app.ui.components.T4SecondaryButton
 import com.t4kash.app.ui.formatFileSize
 import com.t4kash.app.ui.model.AttachmentDto
 import com.t4kash.app.ui.model.PendingAttachment
 import com.t4kash.app.ui.session.UserSession
-import com.t4kash.app.ui.theme.T4Border
 import com.t4kash.app.ui.theme.T4Primary
-import com.t4kash.app.ui.theme.T4Surface
 import com.t4kash.app.ui.theme.T4Text
 import com.t4kash.app.ui.theme.T4TextMuted
 import kotlinx.coroutines.Dispatchers
@@ -73,7 +68,7 @@ fun AttachmentPickerSection(
     onError: (String) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    title: String = "Archivos adjuntos"
+    title: String = "Archivos (opcional)"
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -111,64 +106,40 @@ fun AttachmentPickerSection(
         }
     }
 
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(8.dp),
-        colors = CardDefaults.cardColors(containerColor = T4Surface),
-        border = BorderStroke(1.dp, T4Border.copy(alpha = 0.7f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = T4Text
-            )
-            Text(
-                text = "PDF, imagen, TXT, Word o ZIP. Máximo 10 MB por archivo.",
-                style = MaterialTheme.typography.bodySmall,
-                color = T4TextMuted
-            )
-            attachments.forEachIndexed { index, attachment ->
-                PendingAttachmentRow(
-                    attachment = attachment,
-                    onRemove = {
-                        File(attachment.localPath).delete()
-                        onAttachmentsChange(
-                            attachments.filterIndexed { itemIndex, _ ->
-                                itemIndex != index
-                            }
-                        )
-                    },
-                    enabled = enabled
-                )
-            }
-            OutlinedButton(
-                onClick = { launcher.launch(arrayOf("*/*")) },
-                enabled = enabled && !isReading && attachments.size < MAX_ATTACHMENTS_PER_ACTION,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (isReading) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                } else {
-                    Icon(
-                        imageVector = Icons.Filled.AttachFile,
-                        contentDescription = null
+    SectionCard(modifier = modifier, title = title) {
+        SupportingText(
+            "PDF, imagen, TXT, Word o ZIP. Hasta $MAX_ATTACHMENTS_PER_ACTION archivos de " +
+                "10 MB cada uno."
+        )
+        attachments.forEachIndexed { index, attachment ->
+            PendingAttachmentRow(
+                attachment = attachment,
+                onRemove = {
+                    File(attachment.localPath).delete()
+                    onAttachmentsChange(
+                        attachments.filterIndexed { itemIndex, _ ->
+                            itemIndex != index
+                        }
                     )
-                }
-                Text(
-                    text = when {
-                        isReading -> "Leyendo archivo..."
-                        attachments.isEmpty() -> "Seleccionar archivos"
-                        else -> "Agregar otro archivo"
-                    }
-                )
-            }
+                },
+                enabled = enabled
+            )
         }
+        T4SecondaryButton(
+            text = when {
+                attachments.size >= MAX_ATTACHMENTS_PER_ACTION ->
+                    "Ya agregaste $MAX_ATTACHMENTS_PER_ACTION archivos"
+
+                attachments.isEmpty() -> "Elegir archivos"
+                else -> "Agregar otro archivo"
+            },
+            onClick = { launcher.launch(arrayOf("*/*")) },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = enabled && attachments.size < MAX_ATTACHMENTS_PER_ACTION,
+            loading = isReading,
+            loadingText = "Leyendo el archivo…",
+            leadingIcon = Icons.Filled.AttachFile
+        )
     }
 }
 
@@ -289,7 +260,7 @@ private fun Context.readPendingAttachment(uri: Uri): AttachmentReadResult {
         ?: return AttachmentReadResult.Error("No se pudo leer el archivo seleccionado.")
 
     if (metadata.size > MAX_ATTACHMENT_BYTES) {
-        return AttachmentReadResult.Error("${metadata.name} supera el limite de 10 MB.")
+        return AttachmentReadResult.Error("${metadata.name} supera el límite de 10 MB.")
     }
     val temporaryFile = File.createTempFile("t4kash_", null, cacheDir)
     return try {
@@ -327,7 +298,7 @@ private fun Context.readPendingAttachment(uri: Uri): AttachmentReadResult {
         }
     } catch (_: AttachmentTooLargeException) {
         temporaryFile.delete()
-        AttachmentReadResult.Error("${metadata.name} supera el limite de 10 MB.")
+        AttachmentReadResult.Error("${metadata.name} supera el límite de 10 MB.")
     } catch (_: Exception) {
         temporaryFile.delete()
         AttachmentReadResult.Error("No se pudo leer ${metadata.name}.")
@@ -358,15 +329,29 @@ private fun Context.downloadAttachment(attachment: AttachmentDto) {
         .setNotificationVisibility(
             DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
         )
-        .setDestinationInExternalPublicDir(
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        request.setDestinationInExternalPublicDir(
             Environment.DIRECTORY_DOWNLOADS,
             attachment.nombreOriginal
         )
+    } else {
+        // Antes de Android 10, la carpeta pública exige un permiso que la app no pide.
+        request.setDestinationInExternalFilesDir(
+            this,
+            Environment.DIRECTORY_DOWNLOADS,
+            attachment.nombreOriginal
+        )
+    }
     UserSession.accessToken?.takeIf { it.isNotBlank() }?.let {
         request.addRequestHeader("Authorization", "Bearer $it")
     }
     val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-    manager.enqueue(request)
+    val message = if (runCatching { manager.enqueue(request) }.isSuccess) {
+        "Descargando ${attachment.nombreOriginal}…"
+    } else {
+        "No se pudo descargar ${attachment.nombreOriginal}."
+    }
+    Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 }
 
 private fun decodeSampledBitmap(path: String, targetSizePx: Int): Bitmap? {

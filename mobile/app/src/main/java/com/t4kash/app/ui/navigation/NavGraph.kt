@@ -226,7 +226,8 @@ fun NavGraph(
                     navController.navigate(Routes.NOTIFICATIONS)
                 },
                 unreadNotifications =
-                    communicationViewModel.uiState.unreadNotifications
+                    communicationViewModel.uiState.unreadNotifications,
+                unreadMessages = communicationViewModel.uiState.unreadMessages
             )
         }
         composable(Routes.OPPORTUNITY_MAP) {
@@ -261,6 +262,7 @@ fun NavGraph(
             )
         ) { backStackEntry ->
             val taskId = backStackEntry.arguments?.getInt(Routes.TASK_ID_ARG) ?: 0
+            LaunchedEffect(Unit) { identityVerificationViewModel.loadUnlessVerified() }
             OpportunityDetailScreen(
                 taskId = taskId,
                 viewModel = marketplaceViewModel,
@@ -276,7 +278,20 @@ fun NavGraph(
                 },
                 onOpenProfile = { username ->
                     navController.navigate(Routes.publicProfile(username))
-                }
+                },
+                onOpenJob = { jobId ->
+                    navController.navigate(Routes.jobDetails(jobId)) { launchSingleTop = true }
+                },
+                onQuickClaimed = { jobId ->
+                    marketplaceViewModel.clearQuickTaskFeedback()
+                    navController.navigate(Routes.jobDetails(jobId)) {
+                        popUpTo(Routes.TASK_DETAILS) { inclusive = true }
+                    }
+                },
+                onVerifyIdentity = {
+                    navController.navigate(Routes.IDENTITY_VERIFICATION)
+                },
+                isIdentityVerified = identityVerificationViewModel.uiState.status?.verificada
             )
         }
         composable(
@@ -317,7 +332,8 @@ fun NavGraph(
                     navController.navigate(Routes.taskDetails(taskId)) {
                         popUpTo(Routes.POST) { inclusive = true }
                     }
-                }
+                },
+                unreadMessages = communicationViewModel.uiState.unreadMessages
             )
         }
         composable(Routes.CHAT) {
@@ -408,6 +424,7 @@ fun NavGraph(
             )
         }
         composable(Routes.QUICK_TASKS) {
+            LaunchedEffect(Unit) { identityVerificationViewModel.loadUnlessVerified() }
             OpportunityMapScreen(
                 viewModel = marketplaceViewModel,
                 onBack = { navController.popBackStack() },
@@ -420,7 +437,12 @@ fun NavGraph(
                     navController.navigate(Routes.jobDetails(jobId)) {
                         popUpTo(Routes.QUICK_TASKS) { inclusive = true }
                     }
-                }
+                },
+                onOpenJob = { jobId -> navController.navigate(Routes.jobDetails(jobId)) },
+                onVerifyIdentity = {
+                    navController.navigate(Routes.IDENTITY_VERIFICATION)
+                },
+                isIdentityVerified = identityVerificationViewModel.uiState.status?.verificada
             )
         }
         composable(
@@ -469,7 +491,11 @@ fun NavGraph(
                 },
                 onEditTask = { taskId ->
                     navController.navigate(Routes.editTask(taskId))
-                }
+                },
+                onReviewApplications = { taskId ->
+                    navController.navigate(Routes.taskApplications(taskId))
+                },
+                onPublish = { navController.navigateBottom(Routes.POST) }
             )
         }
         composable(Routes.WALLET) {
@@ -550,6 +576,10 @@ private fun NavHostController.closePrivateScreens() {
         launchSingleTop = true
     }
 }
+
+// La aprobación llega por fuera de la app: hasta tenerla, se pregunta en cada entrada.
+private fun IdentityVerificationViewModel.loadUnlessVerified() =
+    load(force = uiState.status?.verificada != true)
 
 private fun NavHostController.navigateBottom(route: String) {
     navigate(route) {

@@ -271,6 +271,29 @@ class MarketplaceViewModelTest {
     }
 
     @Test
+    fun pendingApplications_areCountedOnlyWhereTheyCanExist() {
+        api.on("getMyTasks") {
+            listOf(
+                task(2),
+                task(3, "CERRADA"),
+                task(4, "ASIGNADA"),
+                task(5).copy(tipoOportunidad = "RAPIDA")
+            )
+        }
+        api.on("getApplications") { (id) ->
+            if (id == 3) throw http(500, "")
+            listOf(application("PENDIENTE"), application("PENDIENTE"), application("RETIRADA"))
+        }
+        viewModel.loadMyTasks()
+
+        viewModel.loadPendingApplications()
+
+        assertEquals(2, api.count("getApplications"))
+        assertEquals(mapOf(2 to 2), viewModel.uiState.pendingApplications)
+        assertNull(viewModel.uiState.myTasksError)
+    }
+
+    @Test
     fun approvingADelivery_releasesThePaymentOnScreen() {
         api.on("getJobs") { listOf(job(payment = "FONDOS_RETENIDOS")) }
         api.on("approveDelivery") { delivery("APROBADA") }
