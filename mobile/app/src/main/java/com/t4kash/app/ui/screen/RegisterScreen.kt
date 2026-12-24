@@ -1,63 +1,47 @@
 package com.t4kash.app.ui.screen
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.platform.LocalAutofillManager
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.unit.dp
-import com.t4kash.app.ui.components.T4PatternSurface
-import com.t4kash.app.ui.components.T4TopBar
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import com.t4kash.app.ui.components.SearchableSelectionDialog
 import com.t4kash.app.ui.components.SelectionOption
-import com.t4kash.app.ui.components.keepVisibleAboveKeyboard
+import com.t4kash.app.ui.components.T4PasswordField
+import com.t4kash.app.ui.components.T4PrimaryButton
+import com.t4kash.app.ui.components.T4SecondaryButton
+import com.t4kash.app.ui.components.T4TextField
 import com.t4kash.app.ui.detectUniversityFromEmail
 import com.t4kash.app.ui.extractEmailDomain
-import com.t4kash.app.ui.theme.T4Background
-import com.t4kash.app.ui.theme.T4Border
-import com.t4kash.app.ui.theme.T4Surface
-import com.t4kash.app.ui.theme.T4Text
+import com.t4kash.app.ui.model.CareerDto
+import com.t4kash.app.ui.theme.T4Spacing
+import com.t4kash.app.ui.theme.T4TextMuted
 import com.t4kash.app.ui.viewmodel.AuthViewModel
+import kotlinx.coroutines.launch
 
 @Composable
 fun RegisterScreen(
@@ -65,385 +49,268 @@ fun RegisterScreen(
     onBack: () -> Unit,
     onVerificationRequired: (String) -> Unit
 ) {
-    var firstName by remember { mutableStateOf("") }
-    var lastName by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
+    var firstName by rememberSaveable { mutableStateOf("") }
+    var lastName by rememberSaveable { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var passwordConfirmation by remember { mutableStateOf("") }
-    var passwordVisible by remember { mutableStateOf(false) }
-    var validationError by remember { mutableStateOf<String?>(null) }
-    var selectedCareerId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var confirmation by remember { mutableStateOf("") }
+    var careerId by rememberSaveable { mutableStateOf<Int?>(null) }
     var studentCard by rememberSaveable { mutableStateOf("") }
+    var errors by remember { mutableStateOf(RegisterErrors()) }
+    val fields = remember { RegisterFields() }
+    val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
+    val autofillManager = LocalAutofillManager.current
     val uiState = viewModel.uiState
-    val emailDomain = extractEmailDomain(email)
-    val selectedUniversity = detectUniversityFromEmail(email, uiState.universities)
-    val selectedCareer = uiState.careers.firstOrNull {
-        it.idCarrera == selectedCareerId
-    }
-    LaunchedEffect(Unit) {
-        viewModel.loadUniversities()
-    }
+    val university = detectUniversityFromEmail(email, uiState.universities)
+    // Girar el teléfono vuelve a dibujar la pantalla: solo se pierde la carrera si cambió
+    // la universidad.
+    var careerUniversityId by rememberSaveable { mutableStateOf<Int?>(null) }
 
-    LaunchedEffect(selectedUniversity?.idUniversidad) {
-        selectedCareerId = null
-        studentCard = ""
-        selectedUniversity?.let {
-            viewModel.loadCareers(it.idUniversidad)
-        } ?: viewModel.clearCareers()
+    LaunchedEffect(Unit) { viewModel.loadUniversities() }
+    LaunchedEffect(university?.idUniversidad) {
+        if (careerUniversityId != university?.idUniversidad) {
+            careerUniversityId = university?.idUniversidad
+            careerId = null
+            studentCard = ""
+        }
+        if (university == null) {
+            viewModel.clearCareers()
+        } else {
+            viewModel.loadCareers(university.idUniversidad)
+        }
     }
 
     fun submit() {
-        validationError = when {
-            firstName.isBlank() || lastName.isBlank() || email.isBlank() ||
-                password.isBlank() || passwordConfirmation.isBlank() ->
-                "Completa todos los campos."
-
-            extractEmailDomain(email) == null ->
-                "Ingresa un correo válido."
-
-            selectedUniversity != null && selectedCareerId == null ->
-                "Selecciona tu carrera."
-
-            password.length < 8 ->
-                "La contraseña debe tener al menos 8 caracteres."
-
-            password != passwordConfirmation ->
-                "Las contraseñas no coinciden."
-
-            else -> null
+        errors = registerErrors(
+            firstName = firstName,
+            lastName = lastName,
+            email = email,
+            needsCareer = university != null && careerId == null,
+            password = password,
+            confirmation = confirmation
+        )
+        val firstInvalid = fields.firstInvalid(errors)
+        if (firstInvalid != null) {
+            // El formulario es largo: el error puede haber quedado fuera de la vista.
+            scope.launch { firstInvalid.bringIntoView() }
+            return
         }
-        if (validationError == null) {
-            focusManager.clearFocus()
-            viewModel.register(
-                firstName = firstName,
-                lastName = lastName,
-                email = email,
-                password = password,
-                universityId = selectedUniversity?.idUniversidad,
-                careerId = selectedCareerId.takeIf { selectedUniversity != null },
-                studentCard = studentCard.takeIf {
-                    selectedUniversity != null && it.isNotBlank()
-                },
-                onVerificationRequired = onVerificationRequired
-            )
-        }
+        focusManager.clearFocus()
+        viewModel.register(
+            firstName = firstName,
+            lastName = lastName,
+            email = email,
+            password = password,
+            universityId = university?.idUniversidad,
+            careerId = careerId.takeIf { university != null },
+            studentCard = studentCard.takeIf { university != null },
+            onVerificationRequired = { verificationEmail ->
+                autofillManager?.commit()
+                onVerificationRequired(verificationEmail)
+            }
+        )
     }
 
-    Scaffold(
-        containerColor = T4Background,
-        topBar = {
-            T4TopBar(
-                title = "Crear cuenta",
-                subtitle = "Identidad y acceso",
-                onBack = onBack
+    AccessLayout(
+        title = "Crear cuenta",
+        heading = "Creá tu cuenta",
+        description = "Con cualquier correo podés publicar. Para postularte a trabajos usá el " +
+            "de tu universidad.",
+        onBack = onBack
+    ) {
+        NameField(
+            value = firstName,
+            onValueChange = {
+                firstName = it
+                errors = errors.copy(firstName = null)
+                viewModel.clearError()
+            },
+            label = "Nombre",
+            error = errors.firstName,
+            type = ContentType.PersonFirstName,
+            modifier = Modifier.bringIntoViewRequester(fields.firstName)
+        )
+        NameField(
+            value = lastName,
+            onValueChange = {
+                lastName = it
+                errors = errors.copy(lastName = null)
+                viewModel.clearError()
+            },
+            label = "Apellido",
+            error = errors.lastName,
+            type = ContentType.PersonLastName,
+            modifier = Modifier.bringIntoViewRequester(fields.lastName)
+        )
+        EmailField(
+            value = email,
+            onValueChange = {
+                email = it
+                errors = errors.copy(email = null, career = null)
+                viewModel.clearError()
+            },
+            error = errors.email,
+            helper = when {
+                university != null -> university.nombreUniversidad
+                extractEmailDomain(email) == null || uiState.universities.isEmpty() -> null
+                else -> "No es un correo universitario: vas a poder publicar, no postularte."
+            },
+            modifier = Modifier.bringIntoViewRequester(fields.email)
+        )
+        if (university != null) {
+            CareerSelector(
+                careers = uiState.careers,
+                selectedId = careerId,
+                isLoading = uiState.isLoadingOptions,
+                error = errors.career,
+                onSelected = {
+                    careerId = it
+                    errors = errors.copy(career = null)
+                    viewModel.clearError()
+                },
+                onReload = { viewModel.loadCareers(university.idUniversidad) },
+                modifier = Modifier.bringIntoViewRequester(fields.career)
+            )
+            T4TextField(
+                value = studentCard,
+                onValueChange = {
+                    studentCard = it.take(MAX_STUDENT_CARD_LENGTH)
+                    viewModel.clearError()
+                },
+                label = "Carnet universitario (opcional)",
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Characters,
+                    autoCorrectEnabled = false,
+                    imeAction = ImeAction.Next
+                )
             )
         }
-    ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .imePadding(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            item {
-                T4PatternSurface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "Una cuenta para participar a tu manera",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                        Text(
-                            text = "Con correo personal puedes publicar. Con correo universitario tambien puedes postularte.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.84f)
-                        )
-                    }
-                }
-            }
-
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(8.dp),
-                    colors = CardDefaults.cardColors(containerColor = T4Surface),
-                    border = BorderStroke(1.dp, T4Border.copy(alpha = 0.65f))
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "Datos de la cuenta",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = T4Text
-                        )
-                        OutlinedTextField(
-                            value = firstName,
-                            onValueChange = {
-                                firstName = it
-                                validationError = null
-                                viewModel.clearError()
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .keepVisibleAboveKeyboard(),
-                            label = { Text("Nombre") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(8.dp)
-                        )
-                        OutlinedTextField(
-                            value = lastName,
-                            onValueChange = {
-                                lastName = it
-                                validationError = null
-                                viewModel.clearError()
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .keepVisibleAboveKeyboard(),
-                            label = { Text("Apellido") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(8.dp)
-                        )
-                        OutlinedTextField(
-                            value = email,
-                            onValueChange = {
-                                email = it
-                                validationError = null
-                                viewModel.clearError()
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .keepVisibleAboveKeyboard(),
-                            label = { Text("Correo") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(8.dp),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Email,
-                                imeAction = ImeAction.Next
-                            )
-                        )
-                        if (selectedUniversity != null) {
-                            OutlinedTextField(
-                                value = selectedUniversity.nombreUniversidad,
-                                onValueChange = {},
-                                modifier = Modifier.fillMaxWidth(),
-                                label = { Text("Universidad detectada") },
-                                supportingText = {
-                                    Text("Dominio institucional: $emailDomain")
-                                },
-                                readOnly = true,
-                                singleLine = true,
-                                shape = RoundedCornerShape(8.dp)
-                            )
-                            SelectionMenu(
-                                label = "Carrera",
-                                value = selectedCareer?.nombreCarrera
-                                    ?: if (uiState.isLoadingOptions) {
-                                        "Cargando carreras..."
-                                    } else {
-                                        "Seleccionar carrera"
-                                    },
-                                options = uiState.careers.map {
-                                    it.idCarrera to it.nombreCarrera
-                                },
-                                enabled = !uiState.isLoadingOptions,
-                                onSelected = { careerId ->
-                                    selectedCareerId = careerId
-                                    validationError = null
-                                    viewModel.clearError()
-                                }
-                            )
-                        } else if (
-                            emailDomain != null &&
-                            uiState.universities.isNotEmpty()
-                        ) {
-                            Text(
-                                text = "Este dominio no esta registrado como universitario. " +
-                                    "No se solicitara universidad ni carrera.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = T4Text
-                            )
-                        } else if (emailDomain != null && uiState.isLoadingOptions) {
-                            Text(
-                                text = "Comprobando el dominio del correo...",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = T4Text
-                            )
-                        }
-                        if (selectedUniversity != null) {
-                            Text(
-                                text = "El carnet es opcional si tu correo institucional puede verificarse automaticamente.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = T4Text
-                            )
-                            OutlinedTextField(
-                                value = studentCard,
-                                onValueChange = {
-                                    studentCard = it.take(50)
-                                    validationError = null
-                                    viewModel.clearError()
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .keepVisibleAboveKeyboard(),
-                                label = { Text("Numero de carnet (opcional)") },
-                                singleLine = true,
-                                shape = RoundedCornerShape(8.dp)
-                            )
-                        }
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = {
-                                password = it
-                                validationError = null
-                                viewModel.clearError()
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .keepVisibleAboveKeyboard(),
-                            label = { Text("Contraseña") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(8.dp),
-                            visualTransformation = if (passwordVisible) {
-                                VisualTransformation.None
-                            } else {
-                                PasswordVisualTransformation()
-                            },
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Password,
-                                imeAction = ImeAction.Next
-                            ),
-                            trailingIcon = {
-                                IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                                    Icon(
-                                        imageVector = if (passwordVisible) {
-                                            Icons.Filled.VisibilityOff
-                                        } else {
-                                            Icons.Filled.Visibility
-                                        },
-                                        contentDescription = if (passwordVisible) {
-                                            "Ocultar contraseña"
-                                        } else {
-                                            "Mostrar contraseña"
-                                        }
-                                    )
-                                }
-                            }
-                        )
-                        OutlinedTextField(
-                            value = passwordConfirmation,
-                            onValueChange = {
-                                passwordConfirmation = it
-                                validationError = null
-                                viewModel.clearError()
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .keepVisibleAboveKeyboard(),
-                            label = { Text("Confirmar contraseña") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(8.dp),
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Password,
-                                imeAction = ImeAction.Done
-                            ),
-                            keyboardActions = KeyboardActions(onDone = { submit() })
-                        )
-
-                        val error = validationError ?: uiState.errorMessage
-                        if (error != null) {
-                            Text(
-                                text = error,
-                                color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-
-                        Button(
-                            onClick = ::submit,
-                            enabled = !uiState.isLoading,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                        ) {
-                            if (uiState.isLoading) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.height(22.dp),
-                                    strokeWidth = 2.dp,
-                                    color = Color.White
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Filled.PersonAdd,
-                                    contentDescription = null
-                                )
-                                Text(
-                                    text = "Crear cuenta",
-                                    modifier = Modifier.padding(start = 8.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        T4PasswordField(
+            value = password,
+            onValueChange = {
+                password = it
+                errors = errors.copy(password = null)
+                viewModel.clearError()
+            },
+            helper = "Al menos 8 caracteres.",
+            error = errors.password,
+            isNewPassword = true,
+            imeAction = ImeAction.Next,
+            modifier = Modifier.bringIntoViewRequester(fields.password)
+        )
+        T4PasswordField(
+            value = confirmation,
+            onValueChange = {
+                confirmation = it
+                errors = errors.copy(confirmation = null)
+                viewModel.clearError()
+            },
+            label = "Repetir contraseña",
+            error = errors.confirmation,
+            isNewPassword = true,
+            keyboardActions = KeyboardActions(onDone = { submit() }),
+            modifier = Modifier.bringIntoViewRequester(fields.confirmation)
+        )
+        uiState.errorMessage?.let { InlineError(it) }
+        T4PrimaryButton(
+            text = "Crear cuenta",
+            onClick = ::submit,
+            modifier = Modifier.fillMaxWidth(),
+            loading = uiState.isLoading,
+            loadingText = "Creando cuenta…"
+        )
     }
 }
 
-@Composable
-private fun SelectionMenu(
-    label: String,
-    value: String,
-    options: List<Pair<Int, String>>,
-    enabled: Boolean,
-    onSelected: (Int) -> Unit
-) {
-    var expanded by remember { mutableStateOf(false) }
+/** Para llevar la vista al primer campo con error, en el orden en que se leen. */
+private class RegisterFields {
+    val firstName = BringIntoViewRequester()
+    val lastName = BringIntoViewRequester()
+    val email = BringIntoViewRequester()
+    val career = BringIntoViewRequester()
+    val password = BringIntoViewRequester()
+    val confirmation = BringIntoViewRequester()
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = T4Text
+    fun firstInvalid(errors: RegisterErrors): BringIntoViewRequester? = listOf(
+        errors.firstName to firstName,
+        errors.lastName to lastName,
+        errors.email to email,
+        errors.career to career,
+        errors.password to password,
+        errors.confirmation to confirmation
+    ).firstOrNull { (error, _) -> error != null }?.second
+}
+
+@Composable
+private fun NameField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    error: String?,
+    type: ContentType,
+    modifier: Modifier = Modifier
+) {
+    T4TextField(
+        value = value,
+        onValueChange = { onValueChange(it.take(MAX_NAME_LENGTH)) },
+        label = label,
+        modifier = modifier.semantics { contentType = type },
+        error = error,
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.Words,
+            imeAction = ImeAction.Next
         )
-        Box(modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(
-                onClick = { expanded = true },
-                enabled = enabled,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(8.dp)
-            ) {
-                Text(
-                    text = value,
-                    modifier = Modifier.weight(1f)
-                )
-                Icon(
-                    imageVector = Icons.Filled.ArrowDropDown,
-                    contentDescription = null
-                )
-            }
+    )
+}
+
+@Composable
+private fun CareerSelector(
+    careers: List<CareerDto>,
+    selectedId: Int?,
+    isLoading: Boolean,
+    error: String?,
+    onSelected: (Int) -> Unit,
+    onReload: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var choosing by remember { mutableStateOf(false) }
+    val selected = careers.firstOrNull { it.idCarrera == selectedId }
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = "Carrera",
+            style = MaterialTheme.typography.bodyMedium,
+            color = T4TextMuted
+        )
+        T4SecondaryButton(
+            text = when {
+                selected != null -> selected.nombreCarrera
+                careers.isEmpty() && !isLoading -> "Volver a cargar las carreras"
+                else -> "Elegir carrera"
+            },
+            onClick = { if (careers.isEmpty()) onReload() else choosing = true },
+            modifier = Modifier.fillMaxWidth(),
+            loading = isLoading,
+            loadingText = "Cargando carreras…",
+            leadingIcon = Icons.Filled.School
+        )
+        error?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier
+                    .padding(start = T4Spacing.md, top = T4Spacing.xxs)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+            )
         }
     }
-    if (expanded) {
+    if (choosing) {
         SearchableSelectionDialog(
-            title = "Seleccionar $label",
-            options = options.map { (id, name) -> SelectionOption(id, name) },
-            selectedId = options.firstOrNull { it.second == value }?.first,
-            onDismiss = { expanded = false },
+            title = "Elegí tu carrera",
+            options = careers.map { SelectionOption(it.idCarrera, it.nombreCarrera) },
+            selectedId = selectedId,
+            onDismiss = { choosing = false },
             onSelected = onSelected
         )
     }

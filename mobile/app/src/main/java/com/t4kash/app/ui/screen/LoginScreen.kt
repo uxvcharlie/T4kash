@@ -1,37 +1,19 @@
 package com.t4kash.app.ui.screen
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -40,31 +22,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalAutofillManager
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.t4kash.app.R
 import com.t4kash.app.ui.components.T4LightPatternHeader
-import com.t4kash.app.ui.components.keepVisibleAboveKeyboard
+import com.t4kash.app.ui.components.T4PasswordField
+import com.t4kash.app.ui.components.T4PrimaryButton
 import com.t4kash.app.ui.theme.T4Background
-import com.t4kash.app.ui.theme.T4Mint
-import com.t4kash.app.ui.theme.T4Primary
-import com.t4kash.app.ui.theme.T4PrimaryContainer
-import com.t4kash.app.ui.theme.T4PrimaryDark
-import com.t4kash.app.ui.theme.T4SurfaceVariant
+import com.t4kash.app.ui.theme.T4Size
+import com.t4kash.app.ui.theme.T4Spacing
 import com.t4kash.app.ui.theme.T4Text
 import com.t4kash.app.ui.theme.T4TextMuted
 import com.t4kash.app.ui.viewmodel.AuthViewModel
@@ -77,24 +53,22 @@ fun LoginScreen(
     onVerifyEmail: () -> Unit,
     onForgotPassword: () -> Unit
 ) {
-    var email by remember { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf("") }
+    // La contraseña no se guarda en el estado de la pantalla: quedaría escrita en disco.
     var password by remember { mutableStateOf("") }
-    var passwordVisible by remember { mutableStateOf(false) }
-    var validationError by remember { mutableStateOf<String?>(null) }
+    var errors by remember { mutableStateOf(LoginErrors()) }
     val focusManager = LocalFocusManager.current
+    val autofillManager = LocalAutofillManager.current
     val uiState = viewModel.uiState
 
     fun submit() {
-        validationError = when {
-            email.isBlank() || password.isBlank() ->
-                "Completa tu correo y contrasena para continuar."
-
-            !email.contains("@") -> "Ingresa un correo valido."
-            else -> null
-        }
-        if (validationError == null) {
+        errors = loginErrors(email, password)
+        if (errors.isValid) {
             focusManager.clearFocus()
-            viewModel.login(email, password, onLoginVerification)
+            viewModel.login(email, password) { verificationEmail ->
+                autofillManager?.commit()
+                onLoginVerification(verificationEmail)
+            }
         }
     }
 
@@ -109,182 +83,79 @@ fun LoginScreen(
             T4LightPatternHeader(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(220.dp)
+                    .height(160.dp)
             ) {
                 Surface(
                     modifier = Modifier
-                        .size(88.dp)
+                        .size(80.dp)
                         .align(Alignment.Center),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.large,
                     color = Color.White,
                     shadowElevation = 8.dp
                 ) {
                     Image(
                         painter = painterResource(R.drawable.t4kash_logo),
-                        contentDescription = "Logotipo de T4KASH",
+                        contentDescription = "T4KASH",
                         contentScale = ContentScale.Crop
                     )
                 }
             }
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 22.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .padding(T4Spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(T4Spacing.sm)
             ) {
                 Text(
-                    text = "Bienvenido",
+                    text = "Iniciá sesión",
                     style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = T4Text
+                    color = T4Text,
+                    modifier = Modifier.semantics { heading() }
                 )
                 Text(
-                    text = "Inicia sesion para encontrar tu proxima oportunidad.",
+                    text = "Te vamos a mandar un código a tu correo para confirmar que sos vos.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = T4TextMuted
                 )
-                uiState.sessionNotice?.let { notice ->
-                    Text(
-                        text = notice,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = T4PrimaryDark,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(T4PrimaryContainer, MaterialTheme.shapes.medium)
-                            .padding(12.dp)
-                            .semantics { liveRegion = LiveRegionMode.Polite }
-                    )
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-
-                LoginField(
+                uiState.sessionNotice?.let { AccessNotice(it) }
+                EmailField(
                     value = email,
                     onValueChange = {
                         email = it
-                        validationError = null
+                        errors = errors.copy(email = null)
                         viewModel.clearError()
                     },
-                    label = "Correo electronico",
-                    icon = {
-                        Icon(Icons.Filled.Email, contentDescription = null)
-                    },
-                    keyboardType = KeyboardType.Email,
-                    imeAction = ImeAction.Next,
-                    isError = validationError != null
+                    error = errors.email
                 )
-                LoginField(
+                T4PasswordField(
                     value = password,
                     onValueChange = {
                         password = it
-                        validationError = null
+                        errors = errors.copy(password = null)
                         viewModel.clearError()
                     },
-                    label = "Contrasena",
-                    icon = {
-                        Icon(Icons.Filled.Lock, contentDescription = null)
-                    },
-                    keyboardType = KeyboardType.Password,
-                    imeAction = ImeAction.Done,
-                    keyboardActions = KeyboardActions(onDone = { submit() }),
-                    visualTransformation = if (passwordVisible) {
-                        VisualTransformation.None
-                    } else {
-                        PasswordVisualTransformation()
-                    },
-                    trailingIcon = {
-                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                            Icon(
-                                imageVector = if (passwordVisible) {
-                                    Icons.Filled.VisibilityOff
-                                } else {
-                                    Icons.Filled.Visibility
-                                },
-                                contentDescription = if (passwordVisible) {
-                                    "Ocultar contrasena"
-                                } else {
-                                    "Mostrar contrasena"
-                                }
-                            )
-                        }
-                    },
-                    isError = validationError != null
+                    error = errors.password,
+                    keyboardActions = KeyboardActions(onDone = { submit() })
                 )
-
-                TextButton(
-                    onClick = {
-                        viewModel.clearError()
-                        onForgotPassword()
-                    },
-                    modifier = Modifier.align(Alignment.End)
-                ) {
-                    Text("Olvidaste tu contrasena?")
-                }
-
-                val error = validationError ?: uiState.errorMessage
-                if (error != null) {
-                    Text(
-                        text = error,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-
-                Button(
+                uiState.errorMessage?.let { InlineError(it) }
+                T4PrimaryButton(
+                    text = "Continuar",
                     onClick = ::submit,
-                    enabled = !uiState.isLoading,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = T4Mint,
-                        contentColor = T4Text
-                    )
-                ) {
-                    if (uiState.isLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
-                            strokeWidth = 2.dp,
-                            color = T4Text
-                        )
-                    } else {
-                        Text("Iniciar sesion", fontWeight = FontWeight.Bold)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = null
-                        )
-                    }
-                }
-
-                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "No tienes una cuenta?",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = T4TextMuted
-                    )
-                    TextButton(
-                        onClick = {
-                            viewModel.clearError()
-                            onRegister()
-                        }
-                    ) {
-                        Text("Registrate gratis", fontWeight = FontWeight.Bold)
-                    }
+                    loading = uiState.isLoading,
+                    loadingText = "Entrando…"
+                )
+                AccessLink("Olvidé mi contraseña") {
+                    viewModel.clearError()
+                    onForgotPassword()
                 }
-                TextButton(
-                    onClick = {
-                        viewModel.clearError()
-                        onVerifyEmail()
-                    },
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
-                ) {
-                    Text("Ya tengo un codigo de verificacion")
+                AccessLink("Crear una cuenta") {
+                    viewModel.clearError()
+                    onRegister()
+                }
+                AccessLink("Ya tengo un código para activar mi cuenta") {
+                    viewModel.clearError()
+                    onVerifyEmail()
                 }
             }
         }
@@ -292,41 +163,13 @@ fun LoginScreen(
 }
 
 @Composable
-private fun LoginField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    icon: @Composable () -> Unit,
-    keyboardType: KeyboardType,
-    imeAction: ImeAction,
-    isError: Boolean,
-    keyboardActions: KeyboardActions = KeyboardActions.Default,
-    visualTransformation: VisualTransformation = VisualTransformation.None,
-    trailingIcon: (@Composable () -> Unit)? = null
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
+private fun AccessLink(text: String, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .keepVisibleAboveKeyboard(),
-        label = { Text(label) },
-        leadingIcon = icon,
-        trailingIcon = trailingIcon,
-        singleLine = true,
-        shape = RoundedCornerShape(12.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = T4SurfaceVariant,
-            unfocusedContainerColor = T4SurfaceVariant,
-            focusedBorderColor = T4Primary,
-            unfocusedBorderColor = Color.Transparent
-        ),
-        keyboardOptions = KeyboardOptions(
-            keyboardType = keyboardType,
-            imeAction = imeAction
-        ),
-        keyboardActions = keyboardActions,
-        visualTransformation = visualTransformation,
-        isError = isError
-    )
+            .heightIn(min = T4Size.touchTarget)
+    ) {
+        Text(text)
+    }
 }

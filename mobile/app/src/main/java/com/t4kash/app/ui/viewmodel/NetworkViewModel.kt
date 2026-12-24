@@ -76,6 +76,24 @@ class NetworkViewModel(
         }
     }
 
+    /**
+     * Carga una sola publicación, para la pantalla que la abre desde un aviso. Esa pantalla
+     * usa su propio ViewModel, así no pisa la lista de la red.
+     */
+    fun loadPost(postId: Int) {
+        feedJob?.cancel()
+        feedJob = sessionScope.launch {
+            uiState = uiState.copy(isLoading = true, errorMessage = null)
+            uiState = when (val result = repository.loadPost(postId)) {
+                is ApiResult.Success -> uiState.copy(posts = listOf(result.data), isLoading = false)
+                is ApiResult.Error -> uiState.copy(
+                    isLoading = false,
+                    errorMessage = result.message
+                )
+            }
+        }
+    }
+
     fun selectScope(scope: NetworkFeedScope) {
         if (!uiState.showingSaved && uiState.selectedScope == scope) {
             refresh(showLoading = false)
@@ -165,13 +183,16 @@ class NetworkViewModel(
         }
     }
 
-    fun deletePost(postId: Int) {
+    fun deletePost(postId: Int, onDeleted: () -> Unit = {}) {
         runPostAction(postId) {
             when (val result = repository.deletePost(postId)) {
-                is ApiResult.Success -> uiState = uiState.copy(
-                    posts = uiState.posts.filterNot { it.idPublicacion == postId },
-                    infoMessage = "Publicación eliminada."
-                )
+                is ApiResult.Success -> {
+                    uiState = uiState.copy(
+                        posts = uiState.posts.filterNot { it.idPublicacion == postId },
+                        infoMessage = "Publicación eliminada."
+                    )
+                    onDeleted()
+                }
 
                 is ApiResult.Error -> showActionError(result.message)
             }
@@ -210,7 +231,7 @@ class NetworkViewModel(
                         infoMessage = if (result.data.guardada) {
                             "Publicación guardada."
                         } else {
-                            "Se quito de guardadas."
+                            "La quitaste de guardadas."
                         }
                     )
                 }
@@ -365,9 +386,9 @@ class NetworkViewModel(
                         totalComentarios = (post.totalComentarios - 1).coerceAtLeast(0)
                     )
                     uiState = uiState.copy(
+                        // Las respuestas de otras personas siguen: el servidor no las borra.
                         comments = uiState.comments.filterNot {
-                            it.idComentario == comment.idComentario ||
-                                it.idComentarioPadre == comment.idComentario
+                            it.idComentario == comment.idComentario
                         },
                         posts = updatedPost?.let {
                             uiState.posts.replacePost(it)

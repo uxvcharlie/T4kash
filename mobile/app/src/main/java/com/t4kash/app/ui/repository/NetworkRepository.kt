@@ -25,6 +25,11 @@ class NetworkRepository(
             api.getSavedPosts()
         }
 
+    suspend fun loadPost(postId: Int): ApiResult<NetworkPostDto> =
+        apiCall("No se pudo abrir la publicación.") {
+            api.getPost(postId)
+        }
+
     suspend fun createPost(
         request: CreateNetworkPostRequest
     ): ApiResult<NetworkPostDto> = apiCall("No se pudo publicar el contenido.") {

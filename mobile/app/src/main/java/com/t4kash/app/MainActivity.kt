@@ -1,5 +1,6 @@
 package com.t4kash.app
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.view.WindowManager
@@ -8,7 +9,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.t4kash.app.ui.navigation.NavGraph
-import com.t4kash.app.ui.session.UserSession
+import com.t4kash.app.ui.push.PushInbox
 import com.t4kash.app.ui.theme.T4KASHTheme
 
 class MainActivity : ComponentActivity() {
@@ -29,12 +30,18 @@ class MainActivity : ComponentActivity() {
                 darkScrim = LEGACY_BAR_SCRIM
             )
         )
-        UserSession.initialize(applicationContext)
+        // Al recrearse (girar el teléfono) el intento es el mismo y ya se atendió.
+        if (savedInstanceState == null) PushInbox.open(intent)
         setContent {
             T4KASHTheme {
                 NavGraph()
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        PushInbox.open(intent)
     }
 
     private companion object {

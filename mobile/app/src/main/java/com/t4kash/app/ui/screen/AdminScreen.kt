@@ -3,6 +3,7 @@ package com.t4kash.app.ui.screen
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Description
@@ -31,10 +31,11 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -50,41 +51,46 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.t4kash.app.ui.components.ConnectionErrorState
 import com.t4kash.app.ui.components.EmptyState
-import com.t4kash.app.ui.components.StatusChip
-import com.t4kash.app.ui.components.T4PatternSurface
+import com.t4kash.app.ui.components.T4LoadingState
+import com.t4kash.app.ui.components.T4StatusPill
+import com.t4kash.app.ui.components.T4StatusTone
 import com.t4kash.app.ui.components.T4TopBar
+import com.t4kash.app.ui.components.disputeStatusLabel
 import com.t4kash.app.ui.components.keepVisibleAboveKeyboard
+import com.t4kash.app.ui.components.modalityLabel
+import com.t4kash.app.ui.components.taskStatusLabel
+import com.t4kash.app.ui.formatApiDateTime
+import com.t4kash.app.ui.formatNioCurrency
+import com.t4kash.app.ui.model.AdminRefundDto
 import com.t4kash.app.ui.model.AdminSummaryDto
-import com.t4kash.app.ui.model.ReportDto
 import com.t4kash.app.ui.model.PaymentDisputeDto
+import com.t4kash.app.ui.model.ReportDto
 import com.t4kash.app.ui.model.StudentVerificationDto
 import com.t4kash.app.ui.model.TaskDto
 import com.t4kash.app.ui.theme.T4Background
 import com.t4kash.app.ui.theme.T4Border
-import com.t4kash.app.ui.theme.T4Mint
-import com.t4kash.app.ui.theme.T4MintDark
 import com.t4kash.app.ui.theme.T4Primary
 import com.t4kash.app.ui.theme.T4Surface
 import com.t4kash.app.ui.theme.T4Text
 import com.t4kash.app.ui.theme.T4TextMuted
+import com.t4kash.app.ui.viewmodel.AdminRefundsViewModel
 import com.t4kash.app.ui.viewmodel.MarketplaceViewModel
-import com.t4kash.app.ui.formatApiDateTime
-import java.text.NumberFormat
-import java.util.Locale
 
 @Composable
 fun AdminScreen(
     viewModel: MarketplaceViewModel,
+    refundsViewModel: AdminRefundsViewModel,
     onBack: () -> Unit
 ) {
     val state = viewModel.uiState
+    val refundsState = refundsViewModel.uiState
+    var refundTarget by remember { mutableStateOf<AdminRefundDto?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by remember { mutableIntStateOf(0) }
     var approvalTarget by remember { mutableStateOf<StudentVerificationDto?>(null) }
@@ -97,6 +103,22 @@ fun AdminScreen(
 
     LaunchedEffect(Unit) {
         viewModel.loadAdminDashboard()
+        refundsViewModel.load()
+    }
+    SnackbarMessage(refundsState.infoMessage, snackbarHostState, refundsViewModel::clearInfo)
+    refundTarget?.let { refund ->
+        ConfirmRefundDialog(
+            refund = refund,
+            isConfirming = refundsState.isConfirming,
+            error = refundsState.confirmError,
+            onConfirm = { reference ->
+                refundsViewModel.confirm(refund.idReembolso, reference) { refundTarget = null }
+            },
+            onDismiss = {
+                refundTarget = null
+                refundsViewModel.clearConfirmError()
+            }
+        )
     }
     LaunchedEffect(state.adminMessage, state.adminError, state.adminSummary) {
         val message = state.adminMessage
@@ -112,7 +134,7 @@ fun AdminScreen(
             onDismissRequest = { approvalTarget = null },
             title = { Text("Aprobar perfil estudiantil") },
             text = {
-                Text("Se habilitara el rol ESTUDIANTE para ${verification.correo}.")
+                Text("${verification.correo} va a poder postularse a trabajos.")
             },
             confirmButton = {
                 Button(
@@ -147,11 +169,11 @@ fun AdminScreen(
     cancellationTarget?.let { task ->
         AlertDialog(
             onDismissRequest = { cancellationTarget = null },
-            title = { Text("Retirar publicacion") },
+            title = { Text("¿Retirar la publicación?") },
             text = {
                 Text(
-                    "La oportunidad \"${task.titulo}\" dejara de mostrarse y sus " +
-                        "postulaciones pendientes se cancelaran."
+                    "\"${task.titulo}\" deja de mostrarse y sus postulaciones " +
+                        "pendientes se cancelan."
                 )
             },
             confirmButton = {
@@ -207,9 +229,18 @@ fun AdminScreen(
         containerColor = T4Background,
         topBar = {
             T4TopBar(
-                title = "Administracion",
-                subtitle = "Moderacion y validaciones",
-                onBack = onBack
+                title = "Administración",
+                onBack = onBack,
+                actions = {
+                    IconButton(
+                        onClick = {
+                            viewModel.loadAdminDashboard(force = true)
+                            refundsViewModel.load()
+                        }
+                    ) {
+                        Icon(Icons.Filled.Refresh, contentDescription = "Actualizar")
+                    }
+                }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
@@ -221,23 +252,8 @@ fun AdminScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item {
-                AdminHero(onRefresh = { viewModel.loadAdminDashboard(force = true) })
-            }
-
             if (state.isLoadingAdmin && state.adminSummary == null) {
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 48.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        CircularProgressIndicator()
-                        Text("Cargando panel...")
-                    }
-                }
+                item { T4LoadingState(message = "Cargando panel…") }
             } else if (state.adminError != null && state.adminSummary == null) {
                 item {
                     ConnectionErrorState(
@@ -250,8 +266,9 @@ fun AdminScreen(
                     item { AdminSummary(summary) }
                 }
                 item {
-                    PrimaryTabRow(
+                    PrimaryScrollableTabRow(
                         selectedTabIndex = selectedTab,
+                        edgePadding = 0.dp,
                         containerColor = T4Background,
                         contentColor = T4Primary
                     ) {
@@ -275,7 +292,7 @@ fun AdminScreen(
                         item {
                             EmptyState(
                                 title = "Todo revisado",
-                                message = "No hay perfiles estudiantiles pendientes."
+                                message = "No hay estudiantes esperando validación."
                             )
                         }
                     } else {
@@ -298,7 +315,7 @@ fun AdminScreen(
                         item {
                             EmptyState(
                                 title = "Sin reportes",
-                                message = "Los reportes del marketplace apareceran aqui."
+                                message = "Acá vas a ver lo que reporte la gente."
                             )
                         }
                     } else {
@@ -336,17 +353,24 @@ fun AdminScreen(
                             onCancel = { cancellationTarget = task }
                         )
                     }
-                } else if (state.adminPaymentDisputes.isEmpty()) {
-                    item {
-                        EmptyState(
-                            title = "Sin disputas activas",
-                            message = "Los pagos congelados para revision apareceran aqui."
-                        )
-                    }
                 } else {
+                    adminRefunds(
+                        state = refundsState,
+                        onRetry = refundsViewModel::load,
+                        onConfirm = { refundTarget = it }
+                    )
+                    item { AdminSectionTitle("Disputas") }
+                    if (state.adminPaymentDisputes.isEmpty()) {
+                        item {
+                            EmptyState(
+                                title = "Sin disputas abiertas",
+                                message = "Acá vas a ver los pagos congelados por una disputa."
+                            )
+                        }
+                    }
                     items(
                         items = state.adminPaymentDisputes,
-                        key = { it.idDisputa }
+                        key = { "dispute-${it.idDisputa}" }
                     ) { dispute ->
                         PaymentDisputeAdminCard(
                             dispute = dispute,
@@ -367,52 +391,6 @@ fun AdminScreen(
                         )
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AdminHero(onRefresh: () -> Unit) {
-    T4PatternSurface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(8.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Filled.AdminPanelSettings,
-                contentDescription = null,
-                tint = T4Mint,
-                modifier = Modifier.size(38.dp)
-            )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = "Centro de control",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Text(
-                    text = "Revisa identidades y modera el marketplace.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.8f)
-                )
-            }
-            TextButton(onClick = onRefresh) {
-                Icon(
-                    imageVector = Icons.Filled.Refresh,
-                    contentDescription = "Actualizar",
-                    tint = T4Mint
-                )
             }
         }
     }
@@ -520,21 +498,20 @@ private fun VerificationAdminCard(
                         text = verification.correo,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = T4Text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        color = T4Text
                     )
                     Text(
-                        text = "#${verification.idUsuario} · ${verification.archivos.size} archivo(s)",
+                        text = "Usuario #${verification.idUsuario}, " +
+                            if (verification.archivos.size == 1) {
+                                "1 archivo"
+                            } else {
+                                "${verification.archivos.size} archivos"
+                            },
                         style = MaterialTheme.typography.bodySmall,
                         color = T4TextMuted
                     )
                 }
-                StatusChip(
-                    text = "Pendiente",
-                    containerColor = T4Mint,
-                    contentColor = T4MintDark
-                )
+                T4StatusPill("Sin revisar", T4StatusTone.PENDING)
             }
             verification.archivos.forEach { attachment ->
                 StoredAttachmentRow(attachment = attachment)
@@ -595,24 +572,20 @@ private fun ReportAdminCard(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = report.motivo,
+                        text = reportCategoryLabel(report.categoriaReporte),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = T4Text
                     )
                     Text(
-                        text = report.tituloTarea ?: "Publicacion no disponible",
+                        text = reportSubject(report),
                         style = MaterialTheme.typography.bodyMedium,
                         color = T4TextMuted,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                StatusChip(
-                    text = report.estadoReporte.lowercase()
-                        .replaceFirstChar(Char::uppercase),
-                    selected = pending
-                )
+                T4StatusPill(reportStatusLabel(report.estadoReporte))
             }
             report.descripcion?.let { description ->
                 Text(
@@ -684,15 +657,15 @@ private fun ReviewReportDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = report.tituloTarea ?: report.motivo,
+                    text = reportSubject(report),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     text = if (resolved) {
-                        "Confirma la accion tomada por moderacion."
+                        "Contá qué hiciste con este reporte."
                     } else {
-                        "El reporte quedara cerrado sin retirar la publicacion."
+                        "El reporte se cierra sin tomar ninguna medida."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = T4TextMuted
@@ -700,7 +673,7 @@ private fun ReviewReportDialog(
                 OutlinedTextField(
                     value = observation,
                     onValueChange = { observation = it.take(700) },
-                    label = { Text("Observacion administrativa") },
+                    label = { Text("Nota para el equipo") },
                     minLines = 3,
                     maxLines = 5,
                     supportingText = { Text("${observation.length}/700") },
@@ -719,7 +692,7 @@ private fun ReviewReportDialog(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Retirar publicacion",
+                                text = "Retirar la publicación",
                                 fontWeight = FontWeight.SemiBold,
                                 color = T4Text
                             )
@@ -794,17 +767,17 @@ private fun PaymentDisputeAdminCard(
                         color = T4Text
                     )
                 }
-                StatusChip(dispute.prioridad)
+                T4StatusPill(disputeStatusLabel(dispute.estadoDisputa))
             }
             Text(dispute.motivo, fontWeight = FontWeight.SemiBold, color = T4Text)
             Text(dispute.descripcion, style = MaterialTheme.typography.bodyMedium)
             Text(
-                "Pago #${dispute.idPago} · ${formatCordobas(dispute.montoDisputado)}",
+                "Pago #${dispute.idPago}: ${formatNioCurrency(dispute.montoDisputado)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = T4TextMuted
             )
             Text(
-                "Solicita: ${dispute.solucionSolicitada.lowercase().replace('_', ' ')}",
+                "Pide: ${disputeSolutionLabel(dispute.solucionSolicitada)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = T4TextMuted
             )
@@ -842,13 +815,13 @@ private fun ResolvePaymentDisputeDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "Esta decision resolvera la disputa #${dispute.idDisputa} y quedara auditada."
+                    "Cierra la disputa #${dispute.idDisputa} y no se puede deshacer."
                 )
                 OutlinedTextField(
                     value = resolution,
                     onValueChange = { resolution = it.take(1000) },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Fundamento de la resolucion") },
+                    label = { Text("Por qué lo decidís (mínimo 10 letras)") },
                     minLines = 3
                 )
             }
@@ -896,26 +869,25 @@ private fun AdminTaskCard(
                     )
                     Text(
                         text = task.cliente?.let {
-                            "Publicada por ${it.nombreCompleto} · @${it.nombreUsuario}"
-                        } ?: "Perfil del autor no disponible",
+                            "Publicada por ${it.nombreCompleto} (@${it.nombreUsuario})"
+                        } ?: "Autor no disponible",
                         style = MaterialTheme.typography.bodySmall,
                         color = T4TextMuted
                     )
                 }
                 Text(
-                    text = formatCordobas(task.presupuesto),
+                    text = formatNioCurrency(task.presupuesto),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = T4Primary
                 )
             }
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                itemVerticalAlignment = Alignment.CenterVertically
             ) {
-                StatusChip(text = task.estadoTarea.lowercase().replaceFirstChar(Char::uppercase))
-                StatusChip(text = task.modalidad ?: "Sin modalidad")
-                Spacer(modifier = Modifier.weight(1f))
+                T4StatusPill(taskStatusLabel(task.estadoTarea))
+                T4StatusPill(modalityLabel(task.modalidad), T4StatusTone.NEUTRAL)
                 if (canCancel) {
                     TextButton(onClick = onCancel, enabled = !isWorking) {
                         Icon(
@@ -946,11 +918,11 @@ private fun RejectVerificationDialog(
         title = { Text("Rechazar solicitud") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Indica que debe corregir $email.")
+                Text("Contale a $email qué tiene que corregir.")
                 OutlinedTextField(
                     value = observation,
                     onValueChange = { observation = it.take(300) },
-                    label = { Text("Observacion") },
+                    label = { Text("Qué falta o está mal") },
                     minLines = 3,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -969,12 +941,4 @@ private fun RejectVerificationDialog(
             }
         }
     )
-}
-
-private fun formatCordobas(amount: Double): String {
-    val formatter = NumberFormat.getNumberInstance(Locale.US).apply {
-        minimumFractionDigits = 2
-        maximumFractionDigits = 2
-    }
-    return "C$ ${formatter.format(amount)}"
 }

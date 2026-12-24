@@ -1,389 +1,233 @@
 package com.t4kash.app.ui.screen
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.material.icons.filled.WorkHistory
-import androidx.compose.material.icons.filled.WorkspacePremium
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.t4kash.app.ui.activityStamp
 import com.t4kash.app.ui.components.ConnectionErrorState
+import com.t4kash.app.ui.components.T4Avatar
+import com.t4kash.app.ui.components.T4InfoRow
+import com.t4kash.app.ui.components.T4LoadingState
+import com.t4kash.app.ui.components.T4StatusPill
+import com.t4kash.app.ui.components.T4StatusTone
 import com.t4kash.app.ui.components.T4TopBar
-import com.t4kash.app.ui.formatApiDateTime
+import com.t4kash.app.ui.model.PublicIdentityDto
+import com.t4kash.app.ui.model.PublicProfileDto
 import com.t4kash.app.ui.model.RatingDto
+import com.t4kash.app.ui.monthAndYear
 import com.t4kash.app.ui.theme.T4Background
-import com.t4kash.app.ui.theme.T4Border
-import com.t4kash.app.ui.theme.T4Mint
 import com.t4kash.app.ui.theme.T4MintDark
-import com.t4kash.app.ui.theme.T4Primary
-import com.t4kash.app.ui.theme.T4Surface
+import com.t4kash.app.ui.theme.T4Spacing
 import com.t4kash.app.ui.theme.T4Text
 import com.t4kash.app.ui.theme.T4TextMuted
+import com.t4kash.app.ui.viewmodel.PeopleSafetyViewModel
 import com.t4kash.app.ui.viewmodel.PublicProfileViewModel
+import java.util.Locale
 
 @Composable
 fun PublicProfileScreen(
     username: String,
     viewModel: PublicProfileViewModel,
-    onBack: () -> Unit
+    safetyViewModel: PeopleSafetyViewModel,
+    currentUserId: Int?,
+    onBack: () -> Unit,
+    onSafetyChanged: () -> Unit
 ) {
     val state = viewModel.uiState
+    val identity = state.profile?.identidad
+    val snackbarHostState = remember { SnackbarHostState() }
 
-    LaunchedEffect(username) {
-        viewModel.load(username)
-    }
+    LaunchedEffect(username) { viewModel.load(username) }
+    SnackbarMessage(
+        safetyViewModel.uiState.infoMessage,
+        snackbarHostState,
+        safetyViewModel::clearInfo
+    )
 
     Scaffold(
         containerColor = T4Background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             T4TopBar(
-                title = "Perfil publico",
-                subtitle = "Identidad T4KASH",
-                onBack = onBack
+                title = "Perfil",
+                onBack = onBack,
+                actions = {
+                    // Nadie se bloquea ni se reporta a sí mismo.
+                    if (identity != null && identity.idUsuario != currentUserId) {
+                        PersonSafetyMenu(
+                            target = SafetyTarget(identity.idUsuario, identity.nombreCompleto),
+                            viewModel = safetyViewModel,
+                            onChanged = onSafetyChanged
+                        )
+                    }
+                }
             )
         }
     ) { innerPadding ->
-        when {
-            state.isLoading -> Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(color = T4Primary)
-            }
-
-            state.errorMessage != null -> Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(16.dp)
-            ) {
-                ConnectionErrorState(
-                    message = state.errorMessage,
-                    onRetry = { viewModel.load(username) }
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentPadding = PaddingValues(T4Spacing.md),
+            verticalArrangement = Arrangement.spacedBy(T4Spacing.md)
+        ) {
+            when {
+                state.profile != null -> profileContent(
+                    profile = state.profile,
+                    isBlocked = safetyViewModel.uiState.isBlocked(
+                        state.profile.identidad.idUsuario
+                    )
                 )
-            }
 
-            state.profile != null -> {
-                val profile = state.profile
-                val identity = profile.identidad
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(8.dp),
-                            colors = CardDefaults.cardColors(containerColor = T4Surface),
-                            border = BorderStroke(1.dp, T4Border)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(T4Primary)
-                                    .padding(20.dp)
-                            ) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(64.dp)
-                                            .background(Color.White, RoundedCornerShape(16.dp)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = initials(identity.nombreCompleto),
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.Black,
-                                            color = T4Primary
-                                        )
-                                    }
-                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(
-                                            text = identity.nombreCompleto,
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White
-                                        )
-                                        Text(
-                                            text = "@${identity.nombreUsuario}",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = T4Mint
-                                        )
-                                        if (identity.estudianteVerificado) {
-                                            Row(
-                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Filled.VerifiedUser,
-                                                    contentDescription = null,
-                                                    tint = T4Mint,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                                Text(
-                                                    text = "Estudiante verificado",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = Color.White
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            PublicStat(
-                                value = profile.publicaciones.toString(),
-                                label = "Publicaciones",
-                                modifier = Modifier.weight(1f)
-                            )
-                            PublicStat(
-                                value = profile.trabajosCompletados.toString(),
-                                label = "Completados",
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-
-                    item {
-                        ReputationCard(
-                            promedio = profile.promedioCalificacion,
-                            total = profile.totalCalificaciones,
-                            insignia = profile.insignia
-                        )
-                    }
-
-                    if (profile.ultimasResenas.isNotEmpty()) {
-                        item {
-                            Text(
-                                text = "Ultimas reseñas",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = T4Text
-                            )
-                        }
-                        items(profile.ultimasResenas) { review ->
-                            ReviewCard(review = review)
-                        }
-                    }
-
-                    item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = T4Surface),
-                            border = BorderStroke(1.dp, T4Border),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(18.dp),
-                                verticalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                PublicDetail(
-                                    title = "Universidad",
-                                    value = identity.nombreUniversidad ?: "Perfil independiente",
-                                    icon = Icons.Filled.School
-                                )
-                                identity.nombreCarrera?.let {
-                                    PublicDetail(
-                                        title = "Carrera",
-                                        value = it,
-                                        icon = Icons.Filled.School
-                                    )
-                                }
-                                PublicDetail(
-                                    title = "Miembro desde",
-                                    value = formatApiDateTime(profile.miembroDesde),
-                                    icon = Icons.Filled.WorkHistory
-                                )
-                            }
-                        }
-                    }
+                state.errorMessage != null -> item {
+                    ConnectionErrorState(
+                        message = state.errorMessage,
+                        onRetry = { viewModel.load(username) }
+                    )
                 }
+
+                else -> item { T4LoadingState(message = "Cargando perfil…") }
             }
         }
     }
 }
 
-@Composable
-private fun ReputationCard(
-    promedio: Double?,
-    total: Long,
-    insignia: String?,
-    modifier: Modifier = Modifier
+private fun LazyListScope.profileContent(
+    profile: PublicProfileDto,
+    isBlocked: Boolean
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = T4Surface),
-        border = BorderStroke(1.dp, T4Border),
-        shape = RoundedCornerShape(8.dp)
-    ) {
+    item { PublicHeader(profile.identidad, isBlocked) }
+    item {
+        AccountCard(title = "Reputación") {
+            Column(
+                modifier = Modifier.padding(T4Spacing.md),
+                verticalArrangement = Arrangement.spacedBy(T4Spacing.xs)
+            ) {
+                val average = profile.promedioCalificacion
+                if (average == null || profile.totalCalificaciones == 0L) {
+                    Text(
+                        text = "Todavía no tiene calificaciones.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = T4TextMuted
+                    )
+                } else {
+                    Text(
+                        text = ratingSummary(average, profile.totalCalificaciones),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = T4Text
+                    )
+                }
+                profile.insignia?.let { T4StatusPill(it, T4StatusTone.SUCCESS) }
+                T4InfoRow("Trabajos completados", profile.trabajosCompletados.toString())
+                T4InfoRow("Publicaciones", profile.publicaciones.toString())
+                T4InfoRow("En T4KASH desde", monthAndYear(profile.miembroDesde))
+            }
+        }
+    }
+    if (profile.ultimasResenas.isNotEmpty()) {
+        item {
+            Text(
+                text = "Últimas reseñas",
+                style = MaterialTheme.typography.titleMedium,
+                color = T4Text,
+                modifier = Modifier.semantics { heading() }
+            )
+        }
+        items(profile.ultimasResenas, key = { it.idCalificacion }) { ReviewCard(it) }
+    }
+}
+
+/** "4.8 de 5, 12 calificaciones" */
+internal fun ratingSummary(average: Double, total: Long): String =
+    String.format(Locale.US, "%.1f de 5, ", average) +
+        if (total == 1L) "1 calificación" else "$total calificaciones"
+
+/**
+ * De otra persona solo se sabe si T4KASH validó que es estudiante, no si verificó su
+ * identidad. Por eso la píldora nombra lo primero y no dice "cuenta verificada".
+ */
+@Composable
+private fun PublicHeader(identity: PublicIdentityDto, isBlocked: Boolean) {
+    AccountCard {
         Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(T4Spacing.md),
+            verticalArrangement = Arrangement.spacedBy(T4Spacing.xs)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(T4Spacing.sm),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Reputacion",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = T4Text,
-                    modifier = Modifier.weight(1f)
-                )
-                insignia?.let {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.WorkspacePremium,
-                            contentDescription = null,
-                            tint = T4MintDark,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = T4MintDark
-                        )
-                    }
-                }
-            }
-
-            if (promedio == null || total == 0L) {
-                Text(
-                    text = "Todavia no tiene calificaciones.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = T4TextMuted
-                )
-            } else {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row {
-                        repeat(5) { index ->
-                            val filled = index < kotlin.math.round(promedio).toInt()
-                            Icon(
-                                imageVector = if (filled) {
-                                    Icons.Filled.Star
-                                } else {
-                                    Icons.Filled.StarBorder
-                                },
-                                contentDescription = null,
-                                tint = if (filled) T4MintDark else T4TextMuted,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
+                T4Avatar(name = identity.nombreCompleto, size = 56.dp)
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "%.1f".format(promedio),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
+                        text = identity.nombreCompleto,
+                        style = MaterialTheme.typography.titleLarge,
                         color = T4Text
                     )
                     Text(
-                        text = "($total ${if (total == 1L) "calificacion" else "calificaciones"})",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "@${identity.nombreUsuario}",
+                        style = MaterialTheme.typography.bodyMedium,
                         color = T4TextMuted
                     )
                 }
             }
+            if (isBlocked) T4StatusPill("Bloqueaste a esta persona", T4StatusTone.DANGER)
+            when {
+                identity.estudianteVerificado ->
+                    T4StatusPill("Estudiante verificado", T4StatusTone.SUCCESS)
+
+                identity.nombreUniversidad != null ->
+                    T4StatusPill("Estudiante sin verificar", T4StatusTone.NEUTRAL)
+            }
+            listOfNotNull(identity.nombreCarrera, identity.nombreUniversidad).forEach {
+                Text(text = it, style = MaterialTheme.typography.bodyMedium, color = T4TextMuted)
+            }
         }
     }
 }
 
 @Composable
-private fun ReviewCard(review: RatingDto, modifier: Modifier = Modifier) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = T4Surface),
-        border = BorderStroke(1.dp, T4Border),
-        shape = RoundedCornerShape(8.dp)
-    ) {
+private fun ReviewCard(review: RatingDto) {
+    AccountCard {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.padding(T4Spacing.md),
+            verticalArrangement = Arrangement.spacedBy(T4Spacing.xs)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = review.calificador?.let { "@${it.nombreUsuario}" }
-                        ?: "Usuario T4KASH",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = T4Text
-                )
-                Row {
-                    repeat(5) { index ->
-                        Icon(
-                            imageVector = if (index < review.puntuacion) {
-                                Icons.Filled.Star
-                            } else {
-                                Icons.Filled.StarBorder
-                            },
-                            contentDescription = null,
-                            tint = if (index < review.puntuacion) T4MintDark else T4TextMuted,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            }
-            review.comentario?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = T4Text)
+            Stars(review.puntuacion)
+            review.comentario?.takeIf { it.isNotBlank() }?.let {
+                Text(text = it, style = MaterialTheme.typography.bodyLarge, color = T4Text)
             }
             Text(
-                text = formatApiDateTime(review.fechaCalificacion),
+                text = listOfNotNull(
+                    review.calificador?.let { "@${it.nombreUsuario}" },
+                    activityStamp(review.fechaCalificacion)
+                ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = T4TextMuted
             )
@@ -392,54 +236,19 @@ private fun ReviewCard(review: RatingDto, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun PublicStat(value: String, label: String, modifier: Modifier = Modifier) {
-    Card(
-        modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = T4Surface),
-        border = BorderStroke(1.dp, T4Border),
-        shape = RoundedCornerShape(8.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(value, fontWeight = FontWeight.Black, color = T4Primary)
-            Text(label, style = MaterialTheme.typography.bodySmall, color = T4TextMuted)
-        }
-    }
-}
-
-@Composable
-private fun PublicDetail(
-    title: String,
-    value: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector
-) {
+private fun Stars(rating: Int) {
     Row(
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .background(T4Mint, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(icon, contentDescription = null, tint = T4MintDark)
+        modifier = Modifier.clearAndSetSemantics {
+            contentDescription = if (rating == 1) "1 estrella de 5" else "$rating estrellas de 5"
         }
-        Column {
-            Text(title, style = MaterialTheme.typography.bodySmall, color = T4TextMuted)
-            Text(value, fontWeight = FontWeight.SemiBold, color = T4Text)
+    ) {
+        repeat(5) { index ->
+            Icon(
+                imageVector = if (index < rating) Icons.Filled.Star else Icons.Filled.StarBorder,
+                contentDescription = null,
+                tint = if (index < rating) T4MintDark else T4TextMuted,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
-}
-
-private fun initials(fullName: String): String {
-    return fullName.split(" ")
-        .mapNotNull { it.firstOrNull()?.uppercase() }
-        .joinToString("")
-        .take(2)
-        .ifBlank { "TK" }
 }

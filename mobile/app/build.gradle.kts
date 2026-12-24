@@ -3,6 +3,12 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// Ese archivo es de cada proyecto de Firebase y no está en el repositorio. Sin él la app
+// compila y funciona igual, pero no recibe notificaciones push.
+if (file("google-services.json").exists()) {
+    apply(plugin = libs.plugins.google.services.get().pluginId)
+}
+
 val apiBaseUrl = providers.gradleProperty("T4KASH_API_BASE_URL")
     .orElse(providers.environmentVariable("T4KASH_API_BASE_URL"))
     .orElse("https://t4k4sh.onrender.com/api/")

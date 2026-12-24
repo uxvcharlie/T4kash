@@ -54,4 +54,8 @@ object AppPreferences {
         context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
             .edit { putString(CHAT_BACKGROUND_KEY, theme.storageValue) }
     }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE).edit { clear() }
+    }
 }

@@ -1,44 +1,30 @@
 package com.t4kash.app.ui.screen
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.AlternateEmail
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.WorkHistory
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Button
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,24 +36,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.t4kash.app.ui.components.T4Avatar
 import com.t4kash.app.ui.components.T4BottomBar
+import com.t4kash.app.ui.components.T4InfoRow
+import com.t4kash.app.ui.components.T4PrimaryButton
+import com.t4kash.app.ui.components.T4SecondaryButton
+import com.t4kash.app.ui.components.T4StatusPill
+import com.t4kash.app.ui.components.T4TextField
 import com.t4kash.app.ui.components.T4TopBar
 import com.t4kash.app.ui.model.PendingAttachment
-import com.t4kash.app.ui.session.SessionUser
 import com.t4kash.app.ui.navigation.Routes
+import com.t4kash.app.ui.session.SessionUser
 import com.t4kash.app.ui.theme.T4Background
 import com.t4kash.app.ui.theme.T4Border
-import com.t4kash.app.ui.theme.T4Mint
-import com.t4kash.app.ui.theme.T4MintDark
-import com.t4kash.app.ui.theme.T4Primary
-import com.t4kash.app.ui.theme.T4PrimaryContainer
-import com.t4kash.app.ui.theme.T4Surface
+import com.t4kash.app.ui.theme.T4Size
+import com.t4kash.app.ui.theme.T4Spacing
 import com.t4kash.app.ui.theme.T4Text
 import com.t4kash.app.ui.theme.T4TextMuted
+import com.t4kash.app.ui.viewmodel.IdentityVerificationViewModel
 import com.t4kash.app.ui.viewmodel.MarketplaceViewModel
 import com.t4kash.app.ui.viewmodel.PublicProfileViewModel
 
@@ -75,6 +64,7 @@ import com.t4kash.app.ui.viewmodel.PublicProfileViewModel
 fun ProfileScreen(
     viewModel: MarketplaceViewModel,
     profileViewModel: PublicProfileViewModel,
+    identityViewModel: IdentityVerificationViewModel,
     user: SessionUser,
     onNavigate: (String) -> Unit,
     onOpenPublications: (String) -> Unit,
@@ -83,119 +73,39 @@ fun ProfileScreen(
     onOpenSettings: () -> Unit,
     onOpenIdentityVerification: () -> Unit,
     onOpenAdmin: () -> Unit,
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    unreadMessages: Long = 0
 ) {
-    val profileState = profileViewModel.uiState
-    var showUsernameDialog by remember { mutableStateOf(false) }
-    var usernameDraft by remember(user.username) { mutableStateOf(user.username) }
-    var verificationFiles by remember {
-        mutableStateOf<List<PendingAttachment>>(emptyList())
-    }
-    var verificationPickerError by remember { mutableStateOf<String?>(null) }
-    val needsStudentVerification =
-        user.universityName != null &&
-            user.roles.none { it.equals("ESTUDIANTE", ignoreCase = true) }
-    val isAdmin = user.roles.any { it.equals("ADMIN", ignoreCase = true) }
-    val ownTasks = viewModel.uiState.myTasks
-    val activeTasks = ownTasks.count {
-        it.estadoTarea.equals("PUBLICADA", ignoreCase = true)
-    }
-    val assignedTasks = ownTasks.count {
-        it.estadoTarea.equals("ASIGNADA", ignoreCase = true)
-    }
-    val relatedJobs = viewModel.uiState.jobs.count { job ->
-        job.isStudent(user.id) || job.isClient(user.id)
-    }
-    val completedJobs = viewModel.uiState.jobs.count { job ->
-        (job.isStudent(user.id) || job.isClient(user.id)) &&
-            job.estadoTrabajo.equals("FINALIZADO", ignoreCase = true)
-    }
-
-    if (showUsernameDialog) {
-        AlertDialog(
-            onDismissRequest = {
-                if (!profileState.isUpdating) {
-                    showUsernameDialog = false
-                    profileViewModel.clearFeedback()
-                }
-            },
-            title = { Text("Cambiar nombre de usuario") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Podras volver a cambiarlo dentro de 30 dias.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = T4TextMuted
-                    )
-                    OutlinedTextField(
-                        value = usernameDraft,
-                        onValueChange = { value ->
-                            usernameDraft = value
-                                .removePrefix("@")
-                                .lowercase()
-                                .take(30)
-                            profileViewModel.clearFeedback()
-                        },
-                        label = { Text("Nombre de usuario") },
-                        prefix = { Text("@") },
-                        supportingText = {
-                            Text("Letras, numeros, puntos y guiones bajos.")
-                        },
-                        singleLine = true
-                    )
-                    profileState.errorMessage?.let {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        profileViewModel.updateUsername(usernameDraft) {
-                            showUsernameDialog = false
-                        }
-                    },
-                    enabled = usernameDraft.length >= 3 && !profileState.isUpdating
-                ) {
-                    if (profileState.isUpdating) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp))
-                    } else {
-                        Text("Guardar")
-                    }
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showUsernameDialog = false },
-                    enabled = !profileState.isUpdating
-                ) {
-                    Text("Cancelar")
-                }
-            }
-        )
-    }
+    val state = viewModel.uiState
+    val identityState = identityViewModel.uiState
+    var editingUsername by remember { mutableStateOf(false) }
+    val needsStudentVerification = user.universityName != null && !user.hasRole("ESTUDIANTE")
+    val jobs = state.jobs.filter { it.isStudent(user.id) || it.isClient(user.id) }
 
     LaunchedEffect(Unit) {
         viewModel.refreshJobs()
         viewModel.loadMyTasks()
+        identityViewModel.load(force = true)
+    }
+    if (editingUsername) {
+        UsernameDialog(
+            current = user.username,
+            viewModel = profileViewModel,
+            onClose = {
+                profileViewModel.clearFeedback()
+                editingUsername = false
+            }
+        )
     }
 
     Scaffold(
         containerColor = T4Background,
-        topBar = {
-            T4TopBar(
-                title = "Perfil",
-                subtitle = "Cuenta y actividad"
-            )
-        },
+        topBar = { T4TopBar(title = "Perfil") },
         bottomBar = {
             T4BottomBar(
                 currentRoute = Routes.PROFILE,
-                onNavigate = onNavigate
+                onNavigate = onNavigate,
+                unreadMessages = unreadMessages
             )
         }
     ) { innerPadding ->
@@ -203,679 +113,254 @@ fun ProfileScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            contentPadding = PaddingValues(T4Spacing.md),
+            verticalArrangement = Arrangement.spacedBy(T4Spacing.md)
         ) {
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(8.dp),
-                    colors = CardDefaults.cardColors(containerColor = T4Surface),
-                    border = BorderStroke(1.dp, T4Border),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                            .background(T4Primary)
-                    )
-                    Row(
-                        modifier = Modifier.padding(18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier.size(68.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(64.dp)
-                                    .background(T4Primary, RoundedCornerShape(16.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = user.initials,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Black,
-                                    color = Color.White
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .align(Alignment.BottomEnd)
-                                    .background(T4Mint, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.VerifiedUser,
-                                    contentDescription = "Cuenta verificada",
-                                    tint = T4MintDark,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = user.fullName,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = T4Text
-                            )
-                            Text(
-                                text = user.careerName ?: user.email,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = T4TextMuted,
-                                maxLines = 2
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = user.username
-                                        .takeIf { it.isNotBlank() }
-                                        ?.let { "@$it" }
-                                        ?: "Cuenta T4KASH",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = T4Primary
-                                )
-                                IconButton(
-                                    onClick = {
-                                        usernameDraft = user.username
-                                        profileViewModel.clearFeedback()
-                                        showUsernameDialog = true
-                                    },
-                                    modifier = Modifier.size(28.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Edit,
-                                        contentDescription = "Editar nombre de usuario",
-                                        tint = T4Primary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        }
+                ProfileHeader(
+                    user = user,
+                    // Sin respuesta del servidor no se afirma nada sobre la identidad.
+                    identityCode = identityState.status?.estado,
+                    onEditUsername = {
+                        profileViewModel.clearFeedback()
+                        editingUsername = true
                     }
+                )
+            }
+            item {
+                AccountCard {
+                    AccountMenuItem(
+                        icon = Icons.Filled.AccountBalanceWallet,
+                        title = "Billetera",
+                        detail = "Saldo, pagos y movimientos",
+                        onClick = onOpenWallet
+                    )
+                    HorizontalDivider(color = T4Border)
+                    AccountMenuItem(
+                        icon = Icons.Filled.WorkHistory,
+                        title = "Mis trabajos",
+                        detail = jobsSummary(
+                            total = jobs.size,
+                            finished = jobs.count {
+                                it.estadoTrabajo.equals("FINALIZADO", ignoreCase = true)
+                            }
+                        ),
+                        onClick = onOpenJobs
+                    )
+                    HorizontalDivider(color = T4Border)
+                    AccountMenuItem(
+                        icon = Icons.Filled.Campaign,
+                        title = "Mis publicaciones",
+                        detail = publicationsSummary(
+                            total = state.myTasks.size,
+                            active = state.myTasks.count {
+                                it.estadoTarea.equals("PUBLICADA", ignoreCase = true)
+                            }
+                        ),
+                        onClick = { onOpenPublications("ALL") }
+                    )
                 }
             }
-
-            item {
-                ProfileStats(
-                    publications = ownTasks.size,
-                    active = activeTasks,
-                    assigned = assignedTasks,
-                    onOpenAll = { onOpenPublications("ALL") },
-                    onOpenActive = { onOpenPublications("PUBLICADA") },
-                    onOpenAssigned = { onOpenPublications("ASIGNADA") }
-                )
-            }
-
-            item {
-                CompletionCard(
-                    completed = completedJobs,
-                    total = relatedJobs
-                )
-            }
-
             if (needsStudentVerification) {
-                item {
-                    AttachmentPickerSection(
-                        attachments = verificationFiles,
-                        onAttachmentsChange = {
-                            verificationFiles = it.take(1)
-                            verificationPickerError = null
+                item { StudentVerificationCard(viewModel) }
+            }
+            item {
+                AccountCard(title = "Cuenta") {
+                    AccountMenuItem(
+                        icon = Icons.Filled.VerifiedUser,
+                        title = "Verificación de identidad",
+                        detail = when {
+                            identityState.status != null ->
+                                identityStatusLabel(identityState.status.estado).text
+
+                            identityState.errorMessage != null ->
+                                "No pudimos consultar el estado"
+
+                            else -> "Consultando el estado…"
                         },
-                        onError = { verificationPickerError = it },
-                        enabled = !viewModel.uiState.isUploadingStudentProof,
-                        title = "Validar perfil estudiantil"
+                        onClick = onOpenIdentityVerification
                     )
-                }
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Adjunta una foto del carnet o una constancia universitaria.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = T4TextMuted
-                        )
-                        verificationPickerError?.let {
-                            Text(
-                                text = it,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                        viewModel.uiState.studentProofError?.let {
-                            Text(
-                                text = it,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                        viewModel.uiState.studentProofMessage?.let {
-                            Text(
-                                text = it,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = T4Text
-                            )
-                        }
-                        Button(
-                            onClick = {
-                                verificationFiles.firstOrNull()?.let {
-                                    viewModel.uploadStudentVerificationProof(it)
-                                }
-                            },
-                            enabled = verificationFiles.isNotEmpty() &&
-                                !viewModel.uiState.isUploadingStudentProof,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            if (viewModel.uiState.isUploadingStudentProof) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Filled.VerifiedUser,
-                                    contentDescription = null
-                                )
-                            }
-                            Spacer(modifier = Modifier.size(8.dp))
-                            Text("Enviar para revision")
-                        }
-                    }
-                }
-            }
-
-            item {
-                Text(
-                    text = "Cuenta",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = T4Text
-                )
-            }
-
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(8.dp),
-                    colors = CardDefaults.cardColors(containerColor = T4Surface),
-                    border = BorderStroke(1.dp, T4Border.copy(alpha = 0.65f)),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-                ) {
-                    Column {
-                        user.universityName?.let { university ->
-                            ProfileInfoRow(
-                                icon = Icons.Filled.School,
-                                label = "Universidad",
-                                value = university
-                            )
-                        }
-                        user.careerName?.let { career ->
-                            ProfileInfoRow(
-                                icon = Icons.Filled.School,
-                                label = "Carrera",
-                                value = career
-                            )
-                        }
-                        ProfileInfoRow(
-                            icon = Icons.Filled.Mail,
-                            label = "Correo",
-                            value = user.email
-                        )
-                    }
-                }
-            }
-
-            item {
-                Text(
-                    text = "Seguridad",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = T4Text
-                )
-            }
-
-            item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenIdentityVerification),
-                    shape = RoundedCornerShape(8.dp),
-                    colors = CardDefaults.cardColors(containerColor = T4Surface),
-                    border = BorderStroke(1.dp, T4Border.copy(alpha = 0.65f)),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.VerifiedUser,
-                            contentDescription = null,
-                            tint = T4Primary,
-                            modifier = Modifier.size(26.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Verificación de identidad",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = T4Text
-                            )
-                            Text(
-                                text = "Protege trabajos, Wallet y pagos",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = T4TextMuted
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = "Abrir verificación de identidad",
-                            tint = T4TextMuted
-                        )
-                    }
-                }
-            }
-
-            if (isAdmin) {
-                item {
-                    Text(
-                        text = "Administracion",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = T4Text
+                    HorizontalDivider(color = T4Border)
+                    AccountMenuItem(
+                        icon = Icons.Filled.Settings,
+                        title = "Ajustes",
+                        detail = "Avisos, chat, bloqueos y eliminar cuenta",
+                        onClick = onOpenSettings
                     )
-                }
-                item {
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onOpenAdmin),
-                        shape = RoundedCornerShape(8.dp),
-                        colors = CardDefaults.cardColors(containerColor = T4Surface),
-                        border = BorderStroke(1.dp, T4Border.copy(alpha = 0.65f)),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(18.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.AdminPanelSettings,
-                                contentDescription = null,
-                                tint = T4Primary,
-                                modifier = Modifier.size(26.dp)
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Panel administrativo",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = T4Text
-                                )
-                                Text(
-                                    text = "Validaciones y moderacion",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = T4TextMuted
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                contentDescription = "Abrir administracion",
-                                tint = T4TextMuted
-                            )
-                        }
-                    }
-                }
-            }
-
-            item {
-                Text(
-                    text = "Actividad",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = T4Text
-                )
-            }
-
-            item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenJobs),
-                    shape = RoundedCornerShape(8.dp),
-                    colors = CardDefaults.cardColors(containerColor = T4Surface),
-                    border = BorderStroke(1.dp, T4Border.copy(alpha = 0.65f)),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.WorkHistory,
-                            contentDescription = null,
-                            tint = T4Primary,
-                            modifier = Modifier.size(26.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Trabajos asignados",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = T4Text
-                            )
-                            Text(
-                                text = "$relatedJobs acuerdos como cliente o estudiante",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = T4TextMuted
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = "Abrir trabajos asignados",
-                            tint = T4TextMuted
+                    if (user.hasRole("ADMIN")) {
+                        HorizontalDivider(color = T4Border)
+                        AccountMenuItem(
+                            icon = Icons.Filled.AdminPanelSettings,
+                            title = "Administración",
+                            detail = "Validaciones, reportes y reembolsos",
+                            onClick = onOpenAdmin
                         )
                     }
                 }
             }
-
             item {
-                Text(
-                    text = "Finanzas",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = T4Text
-                )
-            }
-
-            item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenWallet),
-                    shape = RoundedCornerShape(8.dp),
-                    colors = CardDefaults.cardColors(containerColor = T4Surface),
-                    border = BorderStroke(1.dp, T4Border.copy(alpha = 0.65f)),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                AccountCard(title = "Tus datos") {
+                    Column(
+                        modifier = Modifier.padding(T4Spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(T4Spacing.sm)
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.AccountBalanceWallet,
-                            contentDescription = null,
-                            tint = T4Primary,
-                            modifier = Modifier.size(26.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Wallet",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = T4Text
-                            )
-                            Text(
-                                text = "Balance, pagos y movimientos",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = T4TextMuted
+                        T4InfoRow("Correo", user.email, icon = Icons.Filled.Mail, stacked = true)
+                        user.universityName?.let {
+                            T4InfoRow(
+                                "Universidad", it, icon = Icons.Filled.School, stacked = true
                             )
                         }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = "Abrir Wallet",
-                            tint = T4TextMuted
-                        )
+                        user.careerName?.let {
+                            T4InfoRow("Carrera", it, icon = Icons.Filled.School, stacked = true)
+                        }
                     }
                 }
             }
-
             item {
-                Text(
-                    text = "Preferencias",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = T4Text
-                )
-            }
-
-            item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenSettings),
-                    shape = RoundedCornerShape(8.dp),
-                    colors = CardDefaults.cardColors(containerColor = T4Surface),
-                    border = BorderStroke(1.dp, T4Border.copy(alpha = 0.65f)),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Settings,
-                            contentDescription = null,
-                            tint = T4Primary,
-                            modifier = Modifier.size(26.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Configuración",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = T4Text
-                            )
-                            Text(
-                                text = "Apariencia y tema de conversaciones",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = T4TextMuted
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = "Abrir configuración",
-                            tint = T4TextMuted
-                        )
-                    }
-                }
-            }
-
-            item {
-                OutlinedButton(
+                T4SecondaryButton(
+                    text = "Cerrar sesión",
                     onClick = onLogout,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Logout,
-                        contentDescription = null
-                    )
-                    Spacer(modifier = Modifier.size(8.dp))
-                    Text("Cerrar sesión")
-                }
+                    modifier = Modifier.fillMaxWidth(),
+                    leadingIcon = Icons.AutoMirrored.Filled.Logout
+                )
             }
         }
     }
 }
 
-@Composable
-private fun ProfileStats(
-    publications: Int,
-    active: Int,
-    assigned: Int,
-    onOpenAll: () -> Unit,
-    onOpenActive: () -> Unit,
-    onOpenAssigned: () -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        ProfileStat(
-            value = publications,
-            label = "Publicadas",
-            icon = Icons.Filled.WorkHistory,
-            onClick = onOpenAll,
-            modifier = Modifier.weight(1f)
-        )
-        ProfileStat(
-            value = active,
-            label = "Activas",
-            icon = Icons.Filled.VerifiedUser,
-            onClick = onOpenActive,
-            modifier = Modifier.weight(1f)
-        )
-        ProfileStat(
-            value = assigned,
-            label = "Asignadas",
-            icon = Icons.Filled.School,
-            onClick = onOpenAssigned,
-            modifier = Modifier.weight(1f)
-        )
-    }
+private fun SessionUser.hasRole(role: String): Boolean =
+    roles.any { it.equals(role, ignoreCase = true) }
+
+internal fun jobsSummary(total: Int, finished: Int): String = when (total) {
+    0 -> "Todavía no tenés trabajos"
+    1 -> if (finished == 1) "1 trabajo, terminado" else "1 trabajo, sin terminar"
+    else -> "$total trabajos, $finished " + if (finished == 1) "terminado" else "terminados"
+}
+
+internal fun publicationsSummary(total: Int, active: Int): String = when (total) {
+    0 -> "Todavía no publicaste"
+    1 -> if (active == 1) "1 publicación, activa" else "1 publicación, no está activa"
+    else -> "$total publicaciones, $active " + if (active == 1) "activa" else "activas"
 }
 
 @Composable
-private fun ProfileStat(
-    value: Int,
-    label: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        modifier = modifier
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(8.dp),
-        colors = CardDefaults.cardColors(containerColor = T4Surface),
-        border = BorderStroke(1.dp, T4Border),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-    ) {
+private fun ProfileHeader(user: SessionUser, identityCode: String?, onEditUsername: () -> Unit) {
+    AccountCard {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 13.dp),
-            horizontalAlignment = Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = T4Primary,
-                modifier = Modifier.size(20.dp)
-            )
-            Text(
-                text = value.toString(),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Black,
-                color = T4Primary
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = T4TextMuted
-            )
-        }
-    }
-}
-
-@Composable
-private fun CompletionCard(
-    completed: Int,
-    total: Int
-) {
-    val progress = if (total == 0) 0f else completed.toFloat() / total.toFloat()
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(8.dp),
-        colors = CardDefaults.cardColors(containerColor = T4Surface),
-        border = BorderStroke(1.dp, T4Border),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(T4Spacing.md),
+            verticalArrangement = Arrangement.spacedBy(T4Spacing.xs)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(T4Spacing.sm),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                T4Avatar(name = user.fullName, size = 56.dp, initials = user.initials)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = user.fullName,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = T4Text
+                    )
+                    Text(
+                        text = if (user.username.isBlank()) {
+                            "Sin nombre de usuario"
+                        } else {
+                            "@${user.username}"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = T4TextMuted
+                    )
+                }
+            }
+            identityCode?.let { T4StatusPill(identityStatusLabel(it)) }
+            TextButton(
+                onClick = onEditUsername,
+                modifier = Modifier.heightIn(min = T4Size.touchTarget)
+            ) {
+                Icon(Icons.Filled.Edit, contentDescription = null)
                 Text(
-                    text = "Tasa de finalizacion",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = T4Text
-                )
-                Text(
-                    text = "${(progress * 100).toInt()}%",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = T4MintDark
+                    text = "Cambiar nombre de usuario",
+                    modifier = Modifier.padding(start = T4Spacing.xs)
                 )
             }
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp),
-                color = T4Mint,
-                trackColor = T4PrimaryContainer
-            )
-            Text(
-                text = if (total == 0) {
-                    "Todavia no tienes trabajos asignados."
-                } else {
-                    "$completed de $total trabajos finalizados"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = T4TextMuted
-            )
         }
     }
 }
 
 @Composable
-private fun ProfileInfoRow(
-    icon: ImageVector,
-    label: String,
-    value: String
+private fun UsernameDialog(
+    current: String,
+    viewModel: PublicProfileViewModel,
+    onClose: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
+    val state = viewModel.uiState
+    var draft by remember { mutableStateOf(current) }
+    var error by remember { mutableStateOf<String?>(null) }
+    ActionDialog(
+        title = "Cambiar nombre de usuario",
+        confirmLabel = "Guardar",
+        onConfirm = {
+            error = usernameError(draft)
+            if (error == null) viewModel.updateUsername(draft, onClose)
+        },
+        onDismiss = onClose,
+        loading = state.isUpdating,
+        loadingLabel = "Guardando…"
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = T4Primary
+        DialogText("Después de cambiarlo tenés que esperar 30 días para volver a hacerlo.")
+        T4TextField(
+            value = draft,
+            onValueChange = {
+                draft = it.trim().removePrefix("@").lowercase()
+                error = null
+                viewModel.clearFeedback()
+            },
+            label = "Nombre de usuario",
+            helper = "Letras, números, puntos y guiones bajos.",
+            error = error ?: state.errorMessage,
+            maxLength = MAX_USERNAME_LENGTH,
+            leadingIcon = Icons.Filled.AlternateEmail,
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.None,
+                autoCorrectEnabled = false,
+                keyboardType = KeyboardType.Ascii
+            )
         )
-        Column {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = T4TextMuted
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = T4Text
-            )
+    }
+}
+
+@Composable
+private fun StudentVerificationCard(viewModel: MarketplaceViewModel) {
+    val state = viewModel.uiState
+    var files by remember { mutableStateOf<List<PendingAttachment>>(emptyList()) }
+    var pickerError by remember { mutableStateOf<String?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(T4Spacing.sm)) {
+        AttachmentPickerSection(
+            attachments = files,
+            onAttachmentsChange = {
+                files = it.take(1)
+                pickerError = null
+            },
+            onError = { pickerError = it },
+            enabled = !state.isUploadingStudentProof,
+            title = "Validar que sos estudiante"
+        )
+        Text(
+            text = "Subí una foto de tu carnet o una constancia de tu universidad.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = T4TextMuted
+        )
+        (pickerError ?: state.studentProofError)?.let { InlineError(it) }
+        state.studentProofMessage?.let {
+            Text(text = it, style = MaterialTheme.typography.bodyMedium, color = T4Text)
         }
+        T4PrimaryButton(
+            text = "Enviar para revisión",
+            onClick = { files.firstOrNull()?.let(viewModel::uploadStudentVerificationProof) },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = files.isNotEmpty(),
+            loading = state.isUploadingStudentProof,
+            loadingText = "Enviando…"
+        )
     }
 }

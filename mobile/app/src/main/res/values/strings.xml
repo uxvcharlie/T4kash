@@ -1,3 +1,6 @@
 <resources>
     <string name="app_name">T4KASH</string>
+    <string name="push_channel_id" translatable="false">t4kash_avisos</string>
+    <string name="push_channel_name">Avisos de T4KASH</string>
+    <string name="push_channel_description">Mensajes, postulaciones, trabajos y pagos.</string>
 </resources>

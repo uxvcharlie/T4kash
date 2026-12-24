@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
@@ -17,13 +18,16 @@ import com.t4kash.app.ui.screen.ApplicationManagementScreen
 import com.t4kash.app.ui.screen.AdminScreen
 import com.t4kash.app.ui.screen.AssignedJobsScreen
 import com.t4kash.app.ui.screen.JobDetailScreen
+import com.t4kash.app.ui.screen.BlockedPeopleScreen
 import com.t4kash.app.ui.screen.ChatScreen
 import com.t4kash.app.ui.screen.ConversationScreen
+import com.t4kash.app.ui.screen.DeleteAccountScreen
 import com.t4kash.app.ui.screen.LoginScreen
 import com.t4kash.app.ui.screen.IdentityVerificationScreen
 import com.t4kash.app.ui.screen.LoginVerificationScreen
 import com.t4kash.app.ui.screen.MarketplaceScreen
 import com.t4kash.app.ui.screen.MyPublicationsScreen
+import com.t4kash.app.ui.screen.NetworkPostScreen
 import com.t4kash.app.ui.screen.NetworkScreen
 import com.t4kash.app.ui.screen.NotificationsScreen
 import com.t4kash.app.ui.screen.OpportunityDetailScreen
@@ -43,8 +47,10 @@ import com.t4kash.app.ui.viewmodel.IdentityVerificationViewModel
 import com.t4kash.app.ui.viewmodel.AuthViewModel
 import com.t4kash.app.ui.viewmodel.CommunicationViewModel
 import com.t4kash.app.ui.viewmodel.NetworkViewModel
+import com.t4kash.app.ui.viewmodel.PeopleSafetyViewModel
 import com.t4kash.app.ui.viewmodel.PublicProfileViewModel
 import com.t4kash.app.ui.session.UserSession
+import com.t4kash.app.ui.session.clearLocalData
 
 @Composable
 fun NavGraph(
@@ -56,7 +62,9 @@ fun NavGraph(
     val networkViewModel: NetworkViewModel = viewModel()
     val publicProfileViewModel: PublicProfileViewModel = viewModel()
     val identityVerificationViewModel: IdentityVerificationViewModel = viewModel()
+    val peopleSafetyViewModel: PeopleSafetyViewModel = viewModel()
     val session by UserSession.session.collectAsState()
+    val context = LocalContext.current
 
     LaunchedEffect(Unit) {
         authViewModel.validateStoredSession()
@@ -69,6 +77,7 @@ fun NavGraph(
         networkViewModel.syncSession()
         publicProfileViewModel.syncSession()
         identityVerificationViewModel.syncSession()
+        peopleSafetyViewModel.syncSession()
         if (session != null) {
             marketplaceViewModel.refresh()
             communicationViewModel.refreshOverview()
@@ -80,6 +89,20 @@ fun NavGraph(
                 navController.closePrivateScreens()
             }
         }
+    }
+    PushNavigationEffect(
+        navController = navController,
+        hasSession = session != null,
+        onOpen = {
+            communicationViewModel.refreshOverview(force = true)
+            marketplaceViewModel.refresh(force = true)
+        },
+        onArrival = { communicationViewModel.refreshOverview(force = true) }
+    )
+    // Bloquear cambia lo que se ve en la red y en las oportunidades.
+    val onSafetyChanged = {
+        networkViewModel.refresh(showLoading = false)
+        marketplaceViewModel.refresh(force = true)
     }
     val onBottomNavigate: (String) -> Unit = { route ->
         if (route == Routes.MARKETPLACE) {
@@ -321,6 +344,29 @@ fun NavGraph(
                 onNavigate = onBottomNavigate,
                 onOpenProfile = { username ->
                     navController.navigate(Routes.publicProfile(username))
+                },
+                onOpenPost = { postId ->
+                    navController.navigate(Routes.networkPost(postId))
+                },
+                unreadMessages = communicationViewModel.uiState.unreadMessages
+            )
+        }
+        composable(
+            route = Routes.NETWORK_POST,
+            arguments = listOf(
+                navArgument(Routes.POST_ID_ARG) { type = NavType.IntType }
+            )
+        ) { backStackEntry ->
+            // Con su propio ViewModel, para no reemplazar la lista de la red.
+            NetworkPostScreen(
+                postId = backStackEntry.arguments?.getInt(Routes.POST_ID_ARG) ?: 0,
+                viewModel = viewModel(),
+                onBack = { navController.popBackStack() },
+                onOpenProfile = { username ->
+                    navController.navigate(Routes.publicProfile(username))
+                },
+                onOpenPost = { postId ->
+                    navController.navigate(Routes.networkPost(postId))
                 }
             )
         }
@@ -364,7 +410,12 @@ fun NavGraph(
             ConversationScreen(
                 conversationId = conversationId,
                 viewModel = communicationViewModel,
-                onBack = { navController.popBackStack() }
+                safetyViewModel = peopleSafetyViewModel,
+                onBack = { navController.popBackStack() },
+                onOpenProfile = { username ->
+                    navController.navigate(Routes.publicProfile(username))
+                },
+                onSafetyChanged = onSafetyChanged
             )
         }
         composable(Routes.NOTIFICATIONS) {
@@ -399,6 +450,7 @@ fun NavGraph(
             ProfileScreen(
                 viewModel = marketplaceViewModel,
                 profileViewModel = publicProfileViewModel,
+                identityViewModel = identityVerificationViewModel,
                 user = currentUser,
                 onNavigate = onBottomNavigate,
                 onOpenPublications = { filter ->
@@ -411,11 +463,34 @@ fun NavGraph(
                     navController.navigate(Routes.IDENTITY_VERIFICATION)
                 },
                 onOpenAdmin = { navController.navigate(Routes.ADMIN) },
-                onLogout = authViewModel::logout
+                onLogout = authViewModel::logout,
+                unreadMessages = communicationViewModel.uiState.unreadMessages
             )
         }
         composable(Routes.SETTINGS) {
-            SettingsScreen(onBack = { navController.popBackStack() })
+            SettingsScreen(
+                onBack = { navController.popBackStack() },
+                onOpenBlockedPeople = { navController.navigate(Routes.BLOCKED_PEOPLE) },
+                onDeleteAccount = { navController.navigate(Routes.DELETE_ACCOUNT) }
+            )
+        }
+        composable(Routes.BLOCKED_PEOPLE) {
+            BlockedPeopleScreen(
+                viewModel = peopleSafetyViewModel,
+                onBack = { navController.popBackStack() },
+                onUnblocked = onSafetyChanged
+            )
+        }
+        composable(Routes.DELETE_ACCOUNT) {
+            DeleteAccountScreen(
+                viewModel = viewModel(),
+                onBack = { navController.popBackStack() },
+                onDeleted = {
+                    // Al terminar la sesión, el efecto de arriba lleva al inicio de sesión.
+                    clearLocalData(context.applicationContext)
+                    authViewModel.showAccountDeleted()
+                }
+            )
         }
         composable(Routes.IDENTITY_VERIFICATION) {
             IdentityVerificationScreen(
@@ -457,7 +532,10 @@ fun NavGraph(
             PublicProfileScreen(
                 username = username,
                 viewModel = publicProfileViewModel,
-                onBack = { navController.popBackStack() }
+                safetyViewModel = peopleSafetyViewModel,
+                currentUserId = session?.user?.id,
+                onBack = { navController.popBackStack() },
+                onSafetyChanged = onSafetyChanged
             )
         }
         composable(Routes.ADMIN) {
@@ -470,6 +548,7 @@ fun NavGraph(
             }
             AdminScreen(
                 viewModel = marketplaceViewModel,
+                refundsViewModel = viewModel(),
                 onBack = { navController.popBackStack() }
             )
         }

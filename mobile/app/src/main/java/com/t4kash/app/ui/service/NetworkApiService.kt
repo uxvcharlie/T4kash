@@ -29,6 +29,11 @@ interface NetworkApiService {
         @Query("size") size: Int = 30
     ): List<NetworkPostDto>
 
+    @GET("network/posts/{postId}")
+    suspend fun getPost(
+        @Path("postId") postId: Int
+    ): NetworkPostDto
+
     @POST("network/posts")
     suspend fun createPost(
         @Body request: CreateNetworkPostRequest

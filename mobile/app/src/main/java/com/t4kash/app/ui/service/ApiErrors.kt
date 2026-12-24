@@ -49,7 +49,7 @@ internal suspend fun <T> apiCall(
 /** [fallback] describe la acción que falló, para cuando no se sabe nada mejor. */
 internal fun Exception.toApiError(fallback: String): ApiResult.Error = when (this) {
     is CancellationException -> throw this
-    is HttpException -> toApiError(fallback)
+    is HttpException -> toApiError(fallback).copy(httpCode = code())
     // SocketTimeoutException y el límite total de OkHttp heredan de esta.
     is InterruptedIOException -> ApiResult.Error(TIMEOUT_MESSAGE, ApiErrorKind.TIMEOUT)
     is IOException -> ApiResult.Error(OFFLINE_MESSAGE, ApiErrorKind.OFFLINE)

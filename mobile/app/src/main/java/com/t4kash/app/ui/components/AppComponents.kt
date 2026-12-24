@@ -42,13 +42,14 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -96,8 +97,8 @@ data class BottomDestination(
 
 val T4BottomDestinations = listOf(
     BottomDestination(Routes.MARKETPLACE, "Inicio", Icons.Filled.Home),
-    BottomDestination(Routes.NETWORK, "Network", Icons.Filled.Group),
-    BottomDestination(Routes.POST, "Post", Icons.Filled.AddBox),
+    BottomDestination(Routes.NETWORK, "Red", Icons.Filled.Group),
+    BottomDestination(Routes.POST, "Publicar", Icons.Filled.AddBox),
     BottomDestination(Routes.CHAT, "Chat", Icons.Filled.ChatBubble),
     BottomDestination(Routes.PROFILE, "Perfil", Icons.Filled.Person)
 )
@@ -176,32 +177,26 @@ fun T4TopBar(
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
-    // La altura de Material es fija y corta el subtítulo cuando la letra es grande.
-    val textHeight = with(LocalDensity.current) {
-        MaterialTheme.typography.titleLarge.lineHeight.toDp() +
-            MaterialTheme.typography.bodySmall.lineHeight.toDp()
-    }
-    TopAppBar(
-        expandedHeight = maxOf(
-            TopAppBarDefaults.TopAppBarExpandedHeight,
-            textHeight + T4Spacing.md
-        ),
-        navigationIcon = {
-            if (onBack != null) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Volver"
-                    )
-                }
-            }
-        },
-        title = {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (onBack == null) {
+    // No es la barra de Material porque tiene altura fija: con letra grande corta el título.
+    val largeText = LocalDensity.current.fontScale > LARGE_FONT_SCALE
+    Surface(color = T4Background) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(TopAppBarDefaults.windowInsets)
+                .heightIn(min = TopAppBarDefaults.TopAppBarExpandedHeight)
+                .padding(start = if (onBack == null) T4Spacing.md else 0.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CompositionLocalProvider(LocalContentColor provides T4Primary) {
+                if (onBack != null) {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Volver"
+                        )
+                    }
+                } else {
                     Image(
                         painter = painterResource(R.drawable.t4kash_logo),
                         contentDescription = null,
@@ -211,36 +206,42 @@ fun T4TopBar(
                         contentScale = ContentScale.Crop
                     )
                 }
-                Column {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(
+                            start = if (onBack == null) 10.dp else T4Spacing.xxs,
+                            top = T4Spacing.xs,
+                            end = T4Spacing.xs,
+                            bottom = T4Spacing.xs
+                        )
+                ) {
                     Text(
                         text = title,
                         modifier = Modifier.semantics { heading() },
                         color = T4Primary,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        style = if (largeText) {
+                            MaterialTheme.typography.titleMedium
+                        } else {
+                            MaterialTheme.typography.titleLarge
+                        }
                     )
                     if (subtitle != null) {
                         Text(
                             text = subtitle,
                             color = T4TextMuted,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            style = MaterialTheme.typography.bodySmall
                         )
                     }
                 }
+                actions()
             }
-        },
-        actions = actions,
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = T4Background,
-            titleContentColor = T4Primary,
-            navigationIconContentColor = T4Primary,
-            actionIconContentColor = T4Primary
-        )
-    )
+        }
+    }
 }
+
+private const val LARGE_FONT_SCALE = 1.3f
 
 /**
  * Barra inferior de las pantallas raíz. [unreadMessages] pone el contador en la pestaña
