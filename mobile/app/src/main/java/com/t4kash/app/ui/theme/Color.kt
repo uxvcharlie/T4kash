@@ -2,7 +2,11 @@ package com.t4kash.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Paleta tomada de la identidad visual definida por el equipo.
+// Paleta de docs/MANUAL_DE_MARCA.md. El azul de marca solo va en el logotipo y en
+// superficies de marca (splash, onboarding); lo que se toca en pantalla va en índigo.
+val T4Brand = Color(0xFF0A74FF)
+val T4BrandDeep = Color(0xFF0053C7)
+val T4BrandWash = Color(0xFFE5EFFF)
 val T4BrandDark = Color(0xFF191919)
 val T4Primary = Color(0xFF5749FD)
 val T4PrimarySoft = Color(0xFF6B5EFF)
@@ -22,6 +26,17 @@ val T4AmberContainer = Color(0xFFE5FFBE)
 val T4Success = Color(0xFF12A957)
 val T4Orange = Color(0xFFFF7A1A)
 val T4Danger = Color(0xFFBA1A1A)
+
+// Los tonos de estado del manual no llegan a 4.5:1 como texto (éxito 3.07, aviso
+// 2.61 sobre blanco). Estas variantes son para texto e íconos con significado.
+val T4SuccessText = Color(0xFF0A7038)
+val T4OrangeText = Color(0xFF9A3D00)
+val T4OrangeContainer = Color(0xFFFFE8D1)
+val T4DangerContainer = Color(0xFFFFE4E4)
+
+// T4Border (1.27:1) solo separa y decora. El contorno de un control que se toca
+// necesita 3:1 para distinguirse del fondo.
+val T4BorderStrong = Color(0xFF7E8192)
 
 val Purple80 = T4PrimaryContainer
 val PurpleGrey80 = T4Border
