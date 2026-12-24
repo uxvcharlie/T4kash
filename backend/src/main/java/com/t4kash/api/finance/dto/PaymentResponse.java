@@ -35,7 +35,7 @@ public record PaymentResponse(
         boolean payable = pago.getIdCliente().equals(currentUserId)
                 && "PAGADITO".equals(pago.getMetodoPago())
                 && switch (pago.getEstadoPago()) {
-                    case "PENDIENTE_PAGO", "PAGO_FALLIDO", "PAGO_CANCELADO",
+                    case "PENDIENTE_PAGO", "PAGO_REGISTRADO", "PAGO_FALLIDO", "PAGO_CANCELADO",
                             "PAGO_EXPIRADO", "PAGO_REVOCADO" -> true;
                     default -> false;
                 };
