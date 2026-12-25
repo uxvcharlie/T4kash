@@ -9,7 +9,9 @@ fun notificationRoute(tipo: String?, idReferencia: Int?): String? {
     val id = idReferencia?.takeIf { it > 0 }
     return when (tipo?.trim()?.uppercase()) {
         "TAREA", "POSTULACION" -> id?.let(Routes::taskDetails)
-        "TRABAJO", "PAGO" -> id?.let(Routes::jobDetails)
+        "TRABAJO" -> id?.let(Routes::jobDetails)
+        // Los avisos de un retiro son de tipo PAGO y no tienen un trabajo que abrir.
+        "PAGO" -> id?.let(Routes::jobDetails) ?: Routes.WALLET
         "CHAT" -> id?.let(Routes::conversation)
         "RED" -> id?.let(Routes::networkPost) ?: Routes.NETWORK
         "VERIFICACION" -> Routes.IDENTITY_VERIFICATION

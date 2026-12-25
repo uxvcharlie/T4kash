@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
@@ -73,6 +74,7 @@ import com.t4kash.app.ui.model.PaymentDisputeDto
 import com.t4kash.app.ui.model.ReportDto
 import com.t4kash.app.ui.model.StudentVerificationDto
 import com.t4kash.app.ui.model.TaskDto
+import com.t4kash.app.ui.session.UserSession
 import com.t4kash.app.ui.theme.T4Background
 import com.t4kash.app.ui.theme.T4Border
 import com.t4kash.app.ui.theme.T4Primary
@@ -80,16 +82,23 @@ import com.t4kash.app.ui.theme.T4Surface
 import com.t4kash.app.ui.theme.T4Text
 import com.t4kash.app.ui.theme.T4TextMuted
 import com.t4kash.app.ui.viewmodel.AdminRefundsViewModel
+import com.t4kash.app.ui.viewmodel.AdminWithdrawalsViewModel
 import com.t4kash.app.ui.viewmodel.MarketplaceViewModel
 
 @Composable
 fun AdminScreen(
     viewModel: MarketplaceViewModel,
     refundsViewModel: AdminRefundsViewModel,
+    withdrawalsViewModel: AdminWithdrawalsViewModel,
     onBack: () -> Unit
 ) {
     val state = viewModel.uiState
     val refundsState = refundsViewModel.uiState
+    val withdrawalsState = withdrawalsViewModel.uiState
+    val adminId = UserSession.currentUserId
+    // Afuera de la lista, para volver al mismo lugar después de ver un retiro.
+    val listState = rememberLazyListState()
+    var withdrawalToReject by remember { mutableStateOf<Int?>(null) }
     var refundTarget by remember { mutableStateOf<AdminRefundDto?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -104,7 +113,27 @@ fun AdminScreen(
     LaunchedEffect(Unit) {
         viewModel.loadAdminDashboard()
         refundsViewModel.load()
+        withdrawalsViewModel.load()
     }
+    SnackbarMessage(
+        withdrawalsState.infoMessage,
+        snackbarHostState,
+        withdrawalsViewModel::clearInfo
+    )
+    withdrawalsState.withdrawals
+        ?.firstOrNull { it.idRetiro == withdrawalToReject }
+        ?.let { withdrawal ->
+            RejectWithdrawalDialog(
+                withdrawal = withdrawal,
+                isWorking = withdrawalsState.workingId != null,
+                error = withdrawalsState.errorFor(withdrawal.idRetiro),
+                onConfirm = { withdrawalsViewModel.reject(withdrawal.idRetiro, it) },
+                onDismiss = {
+                    withdrawalToReject = null
+                    withdrawalsViewModel.clearError()
+                }
+            )
+        }
     SnackbarMessage(refundsState.infoMessage, snackbarHostState, refundsViewModel::clearInfo)
     refundTarget?.let { refund ->
         ConfirmRefundDialog(
@@ -225,6 +254,21 @@ fun AdminScreen(
         )
     }
 
+    withdrawalsState.open?.let { withdrawal ->
+        AdminWithdrawalScreen(
+            withdrawal = withdrawal,
+            adminId = adminId,
+            isWorking = withdrawalsState.workingId != null,
+            error = withdrawalsState.errorFor(withdrawal.idRetiro),
+            snackbarHostState = snackbarHostState,
+            onPay = { withdrawalsViewModel.pay(withdrawal.idRetiro, it) },
+            onReject = { withdrawalToReject = withdrawal.idRetiro },
+            onClearError = withdrawalsViewModel::clearError,
+            onBack = withdrawalsViewModel::closeDetail
+        )
+        return
+    }
+
     Scaffold(
         containerColor = T4Background,
         topBar = {
@@ -236,6 +280,7 @@ fun AdminScreen(
                         onClick = {
                             viewModel.loadAdminDashboard(force = true)
                             refundsViewModel.load()
+                            withdrawalsViewModel.load()
                         }
                     ) {
                         Icon(Icons.Filled.Refresh, contentDescription = "Actualizar")
@@ -249,6 +294,7 @@ fun AdminScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
+            state = listState,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -354,6 +400,17 @@ fun AdminScreen(
                         )
                     }
                 } else {
+                    adminWithdrawals(
+                        state = withdrawalsState,
+                        adminId = adminId,
+                        onRetry = withdrawalsViewModel::load,
+                        onTake = { withdrawalsViewModel.take(it.idRetiro) },
+                        onOpen = { withdrawalsViewModel.open(it.idRetiro) },
+                        onReject = {
+                            withdrawalsViewModel.clearError()
+                            withdrawalToReject = it.idRetiro
+                        }
+                    )
                     adminRefunds(
                         state = refundsState,
                         onRetry = refundsViewModel::load,

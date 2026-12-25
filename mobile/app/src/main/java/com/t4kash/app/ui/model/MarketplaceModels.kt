@@ -187,7 +187,12 @@ data class WalletDto(
     val movimientos: List<WalletMovementDto>,
     val disputas: List<PaymentDisputeDto>,
     val reembolsos: List<RefundDto>,
-    val desembolsos: List<PayoutDto>
+    val desembolsos: List<PayoutDto>,
+    // `null` con un servidor anterior a los retiros.
+    val enRetiro: Double? = null,
+    val totalRetirado: Double? = null,
+    val montoMinimoRetiro: Double? = null,
+    val saldoDePrueba: Boolean? = null
 )
 
 data class JobDto(

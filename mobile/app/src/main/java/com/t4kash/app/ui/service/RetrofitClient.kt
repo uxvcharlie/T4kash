@@ -109,4 +109,8 @@ object RetrofitClient {
     val adminRefundApiService: AdminRefundApiService by lazy {
         retrofit.create(AdminRefundApiService::class.java)
     }
+
+    val withdrawalApiService: WithdrawalApiService by lazy {
+        retrofit.create(WithdrawalApiService::class.java)
+    }
 }
