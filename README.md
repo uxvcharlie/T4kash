@@ -114,6 +114,7 @@ flowchart LR
 - Wallet calculada desde movimientos verificables.
 - Checkout y consulta de pagos mediante Pagadito Sandbox.
 - Fondos retenidos, liberación, reembolso y disputas auditables.
+- Retiros a una cuenta bancaria, transferidos y registrados a mano por administración.
 - Efectivo únicamente para tareas presenciales y tareas rápidas.
 - Tarifa de servicio visible antes de confirmar el pago.
 
@@ -287,7 +288,7 @@ código lee una variable que no está documentada ahí. Ningún secreto debe gua
 | Correo | `APP_MAIL_ENABLED`, `APP_MAIL_PROVIDER`, `APP_MAIL_FROM`, `BREVO_API_KEY`, `SMTP_*` (respaldo) |
 | Push | `FIREBASE_CREDENTIALS_JSON` |
 | Didit | `APP_DIDIT_ENABLED`, `DIDIT_API_KEY`, `DIDIT_WORKFLOW_ID`, `DIDIT_WEBHOOK_SECRET`, `DIDIT_DOCUMENT_HASH_SECRET` |
-| Pagos | `APP_PAYMENTS_CLIENT_FEE_PERCENT`, `APP_PAYMENTS_STUDENT_FEE_PERCENT`, `APP_PAGADITO_ENABLED`, `APP_PAGADITO_ENVIRONMENT`, `PAGADITO_UID`, `PAGADITO_WSK` |
+| Pagos | `APP_PAYMENTS_CLIENT_FEE_PERCENT`, `APP_PAYMENTS_STUDENT_FEE_PERCENT`, `APP_PAYOUTS_MINIMUM_AMOUNT`, `APP_PAGADITO_ENABLED`, `APP_PAGADITO_ENVIRONMENT`, `PAGADITO_UID`, `PAGADITO_WSK` |
 | Administración | `APP_AUTH_EVALUATOR_EMAILS`, `APP_AUTH_ADMIN_EMAILS` |
 | Android | `T4KASH_API_BASE_URL` |
 
