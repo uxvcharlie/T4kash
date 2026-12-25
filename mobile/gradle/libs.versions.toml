@@ -13,7 +13,7 @@ composeBom = "2026.02.01"
 retrofit = "2.11.0"
 okhttp = "4.12.0"
 maplibreCompose = "0.13.1"
-firebaseBom = "34.18.0"
+firebaseBom = "35.3.0"
 googleServices = "4.4.4"
 
 [libraries]
