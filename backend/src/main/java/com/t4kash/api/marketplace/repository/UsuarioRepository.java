@@ -18,6 +18,13 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Integer> {
     @Query("SELECT usuario FROM Usuario usuario WHERE usuario.idUsuario = :id")
     Optional<Usuario> findByIdForUpdate(@Param("id") Integer id);
 
+    /**
+     * Bloquea la cuenta y dice en que estado quedo. No frena a quien solo la referencia (avisos,
+     * auditoria), asi dos administradores no se traban entre si, pero si a quien la elimina.
+     */
+    @Query(value = "SELECT estado_usuario FROM usuarios WHERE id_usuario = :id FOR NO KEY UPDATE", nativeQuery = true)
+    Optional<String> lockAndGetState(@Param("id") Integer id);
+
     boolean existsByCorreoIgnoreCase(String correo);
 
     boolean existsByNombreUsuarioIgnoreCase(String nombreUsuario);

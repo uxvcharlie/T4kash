@@ -12,6 +12,10 @@ public record WalletResponse(
         List<WalletMovementResponse> movimientos,
         List<PaymentDisputeResponse> disputas,
         List<RefundResponse> reembolsos,
-        List<PayoutResponse> desembolsos
+        List<PayoutResponse> desembolsos,
+        BigDecimal enRetiro,
+        BigDecimal totalRetirado,
+        BigDecimal montoMinimoRetiro,
+        boolean saldoDePrueba
 ) {
 }

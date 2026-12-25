@@ -10,10 +10,13 @@ import com.t4kash.api.identity.service.VerificationEmailService;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -149,6 +152,31 @@ class PaymentFlowPostgresqlIntegrationTest {
         wallet(job.client())
                 .andExpect(jsonPath("$.reembolsos[0].montoReembolso").value(110.00))
                 .andExpect(jsonPath("$.movimientos[0].saldoAfectado").value("REEMBOLSADO"));
+    }
+
+    /** Los retiros cuentan con esto: ni Pagadito ni una disputa tardia sacan dinero ya liberado. */
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void aReleasedPaymentStaysReleased(CapturedOutput output) throws Exception {
+        Job job = heldJob();
+        resolveDispute(openDispute(job.client(), job), "LIBERAR_ESTUDIANTE", "Cumple con lo acordado.")
+                .andExpect(status().isOk());
+
+        webhook(column(job, "referencia_comercio"), column(job, "referencia_proveedor"), "REVOKED")
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/payments/{id}/disputes", job.paymentId())
+                        .header(HttpHeaders.AUTHORIZATION, job.client().bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"motivo":"Entrega","descripcion":"Me arrepentí después de pagar.",
+                                 "solucionSolicitada":"REEMBOLSO_CLIENTE"}
+                                """))
+                .andExpect(status().isConflict());
+
+        assertThat(paymentState(job)).isEqualTo("PAGO_LIBERADO");
+        wallet(job.student()).andExpect(jsonPath("$.balanceDisponible").value(95.00));
+        // No se deshace solo, pero tiene que quedar a la vista: ese dinero ya no esta.
+        assertThat(output.getAll()).contains("Pagadito revoco el pago " + job.paymentId());
     }
 
     @Test

@@ -37,3 +37,7 @@ VALUES (801, 'hash-previo', '2026-12-01 18:00', '2026-12-31 18:00');
 -- Una categoria renombrada a mano y un token de push repetido en dos cuentas (la 801 tiene la sesion).
 UPDATE categorias_tarea SET nombre_categoria = 'Clases particulares' WHERE id_categoria = 1;
 UPDATE usuarios SET fcm_token = 'token-repetido' WHERE id_usuario IN (801, 802);
+
+-- Un metodo de cobro de cuando la tabla no guardaba la cuenta bancaria.
+INSERT INTO metodos_cobro_usuario (id_usuario, proveedor, alias_metodo, referencia_tokenizada, predeterminado, estado_metodo)
+VALUES (802, 'SANDBOX', 'Billetera', 'previa', true, 'ACTIVO');

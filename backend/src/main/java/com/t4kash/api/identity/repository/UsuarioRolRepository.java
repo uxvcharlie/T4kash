@@ -21,6 +21,20 @@ public interface UsuarioRolRepository extends Repository<Usuario, Integer> {
     )
     List<String> findRoleNames(@Param("idUsuario") Integer idUsuario);
 
+    @Query(
+            value = """
+                    SELECT u.id_usuario
+                    FROM usuarios u
+                    INNER JOIN usuario_roles ur ON ur.id_usuario = u.id_usuario
+                    INNER JOIN roles r ON r.id_rol = ur.id_rol
+                    WHERE r.nombre_rol = :nombreRol
+                      AND u.estado_usuario = 'ACTIVO'
+                    ORDER BY u.id_usuario
+                    """,
+            nativeQuery = true
+    )
+    List<Integer> findActiveUserIds(@Param("nombreRol") String nombreRol);
+
     @Modifying
     @Query(
             value = """

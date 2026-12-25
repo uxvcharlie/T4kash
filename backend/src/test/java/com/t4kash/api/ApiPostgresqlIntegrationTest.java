@@ -92,9 +92,9 @@ class ApiPostgresqlIntegrationTest {
                 "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
                 String.class
         );
-        assertThat(appliedVersions).containsExactly("1", "2", "3", "4", "5", "6", "7");
+        assertThat(appliedVersions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
 
-        assertThat(tableCount).isEqualTo(55);
+        assertThat(tableCount).isEqualTo(56);
         assertThat(jdbcTemplate.queryForList(
                 """
                 SELECT relname FROM pg_class

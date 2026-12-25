@@ -8,7 +8,7 @@ public enum TipoNotificacion {
     POSTULACION,
     /** Referencia: idTrabajo. */
     TRABAJO,
-    /** Referencia: idTrabajo. */
+    /** Referencia: idTrabajo, o ninguna si es de un retiro o de la cuenta para recibirlo. */
     PAGO,
     /** Referencia: idConversacion. */
     CHAT,
