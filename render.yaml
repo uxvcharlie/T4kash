@@ -71,6 +71,9 @@ services:
         value: "10.00"
       - key: APP_PAYMENTS_STUDENT_FEE_PERCENT
         value: "5.00"
+      # Retiro minimo en cordobas. Se puede retirar menos solo si es todo el saldo.
+      - key: APP_PAYOUTS_MINIMUM_AMOUNT
+        value: "100.00"
       - key: APP_PAGADITO_ENABLED
         sync: false
       - key: APP_PAGADITO_ENVIRONMENT

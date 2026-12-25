@@ -54,7 +54,7 @@ class FlywayBaselineIntegrationTest {
                 "SELECT version, type, success FROM flyway_schema_history ORDER BY installed_rank"
         );
 
-        assertThat(history).extracting(row -> row.get("version")).containsExactly("1", "2", "3", "4", "5", "6", "7");
+        assertThat(history).extracting(row -> row.get("version")).containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
         assertThat(history.get(0).get("type")).isEqualTo("BASELINE");
         assertThat(history.subList(1, history.size()))
                 .allMatch(row -> "SQL".equals(row.get("type")));
@@ -121,6 +121,14 @@ class FlywayBaselineIntegrationTest {
         assertThat(jdbcTemplate.queryForList(
                 "SELECT id_usuario FROM usuarios WHERE fcm_token = 'token-repetido'", Integer.class
         )).containsExactly(801);
+    }
+
+    @Test
+    void aPayoutMethodWithoutABankAccountStopsBeingTheActiveOne() {
+        assertThat(jdbcTemplate.queryForMap(
+                "SELECT estado_metodo, predeterminado, numero_cuenta FROM metodos_cobro_usuario WHERE id_usuario = 802"
+        )).containsEntry("estado_metodo", "INACTIVO").containsEntry("predeterminado", false)
+                .containsEntry("numero_cuenta", null);
     }
 
     private List<String> dates(String query) {

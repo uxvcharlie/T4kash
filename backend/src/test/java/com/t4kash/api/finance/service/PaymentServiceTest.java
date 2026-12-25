@@ -73,6 +73,8 @@ class PaymentServiceTest {
                 movementRepository,
                 disputeRepository,
                 ledgerService,
+                mock(StudentBalanceService.class),
+                mock(WithdrawalService.class),
                 webhookRepository,
                 jobRepository,
                 taskService,

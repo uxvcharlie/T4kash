@@ -49,20 +49,12 @@ public interface PagoRepository extends JpaRepository<Pago, Integer> {
     @Query("""
             SELECT COALESCE(SUM(pago.montoEstudiante), 0) FROM Pago pago
             WHERE pago.idEstudiante = :idUsuario
-              AND pago.estadoPago = :estado
-            """)
-    BigDecimal sumStudentAmountByStatus(
-            @Param("idUsuario") Integer idUsuario,
-            @Param("estado") String estado
-    );
-
-    @Query("""
-            SELECT COALESCE(SUM(pago.montoEstudiante), 0) FROM Pago pago
-            WHERE pago.idEstudiante = :idUsuario
+              AND pago.entornoPago = :entorno
               AND pago.estadoPago IN :estados
             """)
     BigDecimal sumStudentAmountByStatuses(
             @Param("idUsuario") Integer idUsuario,
+            @Param("entorno") String entorno,
             @Param("estados") List<String> estados
     );
 }

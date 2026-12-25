@@ -64,6 +64,8 @@ public class PaymentService {
     public static final String EXTERNAL_CONFIRMED = "PAGO_EXTERNO_CONFIRMADO";
     public static final String JOB_CASH_CONFIRMATION_PENDING = "PAGO_EFECTIVO_PENDIENTE";
     private static final String JOB_FINISHED = "FINALIZADO";
+    /** El efectivo no pasa por Pagadito: cuenta como ganado, nunca como saldo. */
+    private static final String EXTERNAL_ENVIRONMENT = "EXTERNO";
 
     /** PAGO_REGISTRADO es un enlace abierto sin pagar: se vuelve a entregar el mismo. */
     private static final Set<String> RETRYABLE_STATES = Set.of(
@@ -95,6 +97,8 @@ public class PaymentService {
     private final TransaccionPagoRepository movementRepository;
     private final DisputaPagoRepository disputeRepository;
     private final FinancialLedgerService ledgerService;
+    private final StudentBalanceService balanceService;
+    private final WithdrawalService withdrawalService;
     private final EventoWebhookPagoRepository webhookRepository;
     private final TrabajoAsignadoRepository jobRepository;
     private final TaskService taskService;
@@ -117,6 +121,8 @@ public class PaymentService {
             TransaccionPagoRepository movementRepository,
             DisputaPagoRepository disputeRepository,
             FinancialLedgerService ledgerService,
+            StudentBalanceService balanceService,
+            WithdrawalService withdrawalService,
             EventoWebhookPagoRepository webhookRepository,
             TrabajoAsignadoRepository jobRepository,
             TaskService taskService,
@@ -138,6 +144,8 @@ public class PaymentService {
         this.movementRepository = movementRepository;
         this.disputeRepository = disputeRepository;
         this.ledgerService = ledgerService;
+        this.balanceService = balanceService;
+        this.withdrawalService = withdrawalService;
         this.webhookRepository = webhookRepository;
         this.jobRepository = jobRepository;
         this.taskService = taskService;
@@ -202,7 +210,7 @@ public class PaymentService {
         payment.setIdEstudiante(application.getIdEstudiante());
         payment.setUuidPago(UUID.randomUUID());
         payment.setProveedorPago(cash ? "EXTERNO" : METHOD_PAGADITO);
-        payment.setEntornoPago(cash ? "EXTERNO" : environment);
+        payment.setEntornoPago(cash ? EXTERNAL_ENVIRONMENT : environment);
         payment.setMetodoPago(method);
         payment.setMonedaCobro("NIO");
         payment.setMonedaProcesamiento(cash ? null : "NIO");
@@ -258,21 +266,24 @@ public class PaymentService {
                 .stream()
                 .map(WalletMovementResponse::fromEntity)
                 .toList();
-        BigDecimal available = paymentRepository.sumStudentAmountByStatus(
-                currentUserId,
-                PAYMENT_RELEASED
-        );
+        StudentBalance balance = balanceService.balanceOf(currentUserId);
         BigDecimal held = paymentRepository.sumStudentAmountByStatuses(
                 currentUserId,
+                environment,
                 List.of(FUNDS_HELD, PAYMENT_DISPUTED)
         );
         BigDecimal earned = paymentRepository.sumStudentAmountByStatuses(
                 currentUserId,
-                List.of(PAYMENT_RELEASED, EXTERNAL_CONFIRMED)
-        );
+                environment,
+                List.of(PAYMENT_RELEASED)
+        ).add(paymentRepository.sumStudentAmountByStatuses(
+                currentUserId,
+                EXTERNAL_ENVIRONMENT,
+                List.of(EXTERNAL_CONFIRMED)
+        ));
         return new WalletResponse(
                 "NIO",
-                money(available),
+                balance.available(),
                 money(held),
                 money(earned),
                 payments.stream().map(payment ->
@@ -287,7 +298,11 @@ public class PaymentService {
                         .toList(),
                 ledgerService.findPayouts(currentUserId, pageable).stream()
                         .map(PayoutResponse::fromEntity)
-                        .toList()
+                        .toList(),
+                balance.inWithdrawal(),
+                balance.withdrawn(),
+                withdrawalService.minimumAmount(),
+                balanceService.isTestMoney()
         );
     }
 
@@ -782,6 +797,13 @@ public class PaymentService {
         if ("COMPLETED".equals(status)) {
             applyCompletedCharge(payment, attempt, providerStatus.reference(), idempotencyKey);
             return;
+        }
+        // El dinero ya se repartio y no se deshace solo: alguien tiene que verlo.
+        if ("REVOKED".equals(status) && CONFIRMED_STATES.contains(payment.getEstadoPago())) {
+            LOGGER.warn(
+                    "Pagadito revoco el pago {} (intento {}) despues de confirmarlo, en estado {}: hay que revisarlo a mano.",
+                    payment.getIdPago(), attempt.getIdIntento(), payment.getEstadoPago()
+            );
         }
         // Que un enlace reemplazado venza o falle no dice nada del enlace vigente.
         if (!isCurrentAttempt(payment, attempt)

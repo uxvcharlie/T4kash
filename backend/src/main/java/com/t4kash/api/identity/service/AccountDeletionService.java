@@ -2,13 +2,10 @@ package com.t4kash.api.identity.service;
 
 import com.t4kash.api.exception.InvalidCredentialsException;
 import com.t4kash.api.exception.ResourceConflictException;
-import com.t4kash.api.marketplace.entity.Usuario;
-import com.t4kash.api.marketplace.repository.UsuarioRepository;
+import com.t4kash.api.finance.service.StudentBalanceService;
 import com.t4kash.api.marketplace.service.PersonalFileCleaner;
 import com.t4kash.api.moderation.service.AuditService;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -27,24 +24,23 @@ public class AccountDeletionService {
     private static final String ACTIVE_USER = "ACTIVO";
     private static final String DELETED_TEXT = "Contenido eliminado";
 
-    private final UsuarioRepository usuarioRepository;
-    private final LoginSecurityService loginSecurityService;
+    private final PasswordConfirmationService passwordConfirmation;
+    private final StudentBalanceService balanceService;
     private final AuditService auditService;
     private final PersonalFileCleaner fileCleaner;
     private final NamedParameterJdbcTemplate jdbc;
     private final TransactionTemplate transaction;
-    private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(12);
 
     public AccountDeletionService(
-            UsuarioRepository usuarioRepository,
-            LoginSecurityService loginSecurityService,
+            PasswordConfirmationService passwordConfirmation,
+            StudentBalanceService balanceService,
             AuditService auditService,
             PersonalFileCleaner fileCleaner,
             NamedParameterJdbcTemplate jdbc,
             TransactionTemplate transaction
     ) {
-        this.usuarioRepository = usuarioRepository;
-        this.loginSecurityService = loginSecurityService;
+        this.passwordConfirmation = passwordConfirmation;
+        this.balanceService = balanceService;
         this.auditService = auditService;
         this.fileCleaner = fileCleaner;
         this.jdbc = jdbc;
@@ -52,7 +48,7 @@ public class AccountDeletionService {
     }
 
     public void delete(Integer userId, String password, String ipAddress, String userAgent) {
-        requirePassword(userId, password, ipAddress, userAgent);
+        passwordConfirmation.require(userId, password, "CLAVE_INVALIDA_AL_ELIMINAR", ipAddress, userAgent);
         List<Integer> files = transaction.execute(status -> {
             lock(userId);
             requireNothingPending(userId);
@@ -66,22 +62,6 @@ public class AccountDeletionService {
         // Fuera de la transaccion: Storage puede tardar y no debe retener los bloqueos. Lo que
         // no se pueda borrar ahora lo reintenta MaintenanceJobs.
         fileCleaner.deleteNow(files);
-    }
-
-    /**
-     * Con el mismo limite de intentos que el inicio de sesion: si no, una sesion robada serviria
-     * para adivinar la clave. Va antes de los bloqueos porque el intento fallido se guarda en
-     * otra transaccion que referencia a la misma cuenta.
-     */
-    private void requirePassword(Integer userId, String password, String ipAddress, String userAgent) {
-        Usuario user = usuarioRepository.findById(userId).orElseThrow(this::sessionEnded);
-        loginSecurityService.requireAvailable(user.getCorreo(), ipAddress);
-        if (!passwordEncoder.matches(password, user.getPasswordHash())) {
-            loginSecurityService.recordFailure(
-                    userId, user.getCorreo(), "CLAVE_INVALIDA_AL_ELIMINAR", ipAddress, userAgent
-            );
-            throw new IllegalArgumentException("La contraseña no es correcta.");
-        }
     }
 
     /**
@@ -140,11 +120,15 @@ public class AccountDeletionService {
                 """, "Tenés un pago sin liberar. Vas a poder eliminar tu cuenta cuando se resuelva.");
         requireNone(userId, """
                 SELECT EXISTS (
-                    SELECT 1 FROM pagos
-                    WHERE id_estudiante = :id AND estado_pago = 'PAGO_LIBERADO' AND monto_estudiante > 0
+                    SELECT 1 FROM retiros
+                    WHERE id_usuario = :id AND estado_retiro IN ('PENDIENTE', 'EN_PROCESO')
                 )
-                """, "Tenés saldo disponible en tu billetera y todavía no se puede retirar. "
-                + "Vas a poder eliminar tu cuenta cuando no te quede saldo.");
+                """, "Tenés un retiro abierto. Vas a poder eliminar tu cuenta cuando lo recibás.");
+        if (balanceService.balanceOf(userId).available().signum() > 0) {
+            throw new ResourceConflictException(
+                    "Tenés saldo disponible en tu billetera. Retiralo antes de eliminar tu cuenta."
+            );
+        }
     }
 
     private void requireNone(Integer userId, String query, String message) {
@@ -249,11 +233,11 @@ public class AccountDeletionService {
                     observacion = NULL, estado_verificacion = 'ELIMINADA'
                 WHERE id_usuario = :id
                 """);
-        // Los desembolsos ya hechos referencian el metodo de cobro: queda sin datos de la cuenta.
+        // Los retiros ya hechos referencian el metodo de cobro: queda el banco, sin datos de la cuenta.
         run(userId, """
                 UPDATE metodos_cobro_usuario
                 SET alias_metodo = 'Eliminado', referencia_tokenizada = 'eliminado-' || id_metodo_cobro,
-                    ultimos_cuatro = NULL, predeterminado = false, estado_metodo = 'ELIMINADO'
+                    ultimos_cuatro = NULL, titular = NULL, numero_cuenta = NULL, predeterminado = false, estado_metodo = 'ELIMINADO'
                 WHERE id_usuario = :id
                 """);
         jdbc.update("""
