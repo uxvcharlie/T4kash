@@ -23,6 +23,7 @@ class NavigationRulesTest {
         assertEquals(Routes.IDENTITY_VERIFICATION, notificationRoute("VERIFICACION", null))
         assertEquals(Routes.PROFILE, notificationRoute("CUENTA", null))
         assertEquals(Routes.NETWORK, notificationRoute("RED", null))
+        assertEquals(Routes.WALLET, notificationRoute("PAGO", null))
     }
 
     @Test
@@ -43,6 +44,9 @@ class NavigationRulesTest {
         listOf(
             Routes.MARKETPLACE,
             Routes.WALLET,
+            Routes.PAYOUT_ACCOUNT,
+            Routes.WITHDRAWALS,
+            Routes.REQUEST_WITHDRAWAL,
             Routes.JOB_DETAILS,
             Routes.CONVERSATION,
             Routes.NETWORK_POST,

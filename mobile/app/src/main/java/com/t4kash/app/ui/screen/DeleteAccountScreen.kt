@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.t4kash.app.ui.components.T4PasswordField
 import com.t4kash.app.ui.components.T4PrimaryButton
+import com.t4kash.app.ui.components.T4SecondaryButton
 import com.t4kash.app.ui.components.T4TopBar
 import com.t4kash.app.ui.theme.T4Background
 import com.t4kash.app.ui.theme.T4Danger
@@ -44,6 +45,7 @@ import com.t4kash.app.ui.viewmodel.DeleteAccountViewModel
 fun DeleteAccountScreen(
     viewModel: DeleteAccountViewModel,
     onBack: () -> Unit,
+    onOpenWallet: () -> Unit,
     onDeleted: () -> Unit
 ) {
     val state = viewModel.uiState
@@ -83,11 +85,20 @@ fun DeleteAccountScreen(
                 .padding(T4Spacing.md),
             verticalArrangement = Arrangement.spacedBy(T4Spacing.md)
         ) {
-            state.pendingReason?.let { PendingReason(it) }
+            state.pendingReason?.let { reason ->
+                PendingReason(reason)
+                if (isAboutBalance(reason)) {
+                    T4SecondaryButton(
+                        text = "Ir a la Billetera",
+                        onClick = onOpenWallet,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
             AccountCard(title = "Qué se borra") {
                 Points(
                     Icons.Filled.DeleteOutline,
-                    "Tu nombre, correo, usuario y verificación de identidad.",
+                    "Tu nombre, correo, usuario, cuenta bancaria y verificación de identidad.",
                     "Tus archivos personales, avisos, conexiones y lo que guardaste.",
                     "Tus publicaciones y postulaciones abiertas se cancelan."
                 )
@@ -95,8 +106,8 @@ fun DeleteAccountScreen(
             AccountCard(title = "Qué se conserva") {
                 Points(
                     Icons.Filled.Lock,
-                    "Los pagos y los trabajos terminados, sin tu nombre. Son parte de las " +
-                        "cuentas de la otra persona y del registro del dinero que se movió.",
+                    "Los pagos, los retiros y los trabajos terminados, sin tu nombre. Son parte " +
+                        "de las cuentas de la otra persona y del registro del dinero que se movió.",
                     "Los mensajes y las calificaciones de esos trabajos, sin tu nombre."
                 )
             }
@@ -125,6 +136,13 @@ fun DeleteAccountScreen(
         }
     }
 }
+
+/**
+ * El servidor contesta 409 por varios motivos y solo los distingue por el texto. Los de
+ * saldo y retiros se resuelven en la billetera.
+ */
+internal fun isAboutBalance(reason: String): Boolean =
+    listOf("saldo", "retiro", "billetera").any { reason.contains(it, ignoreCase = true) }
 
 /** Lo que hay que resolver antes de poder eliminar la cuenta, como lo explica el servidor. */
 @Composable

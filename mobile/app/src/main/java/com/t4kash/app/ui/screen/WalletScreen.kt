@@ -19,11 +19,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -50,28 +53,60 @@ import com.t4kash.app.ui.theme.T4PrimaryDark
 import com.t4kash.app.ui.theme.T4Spacing
 import com.t4kash.app.ui.theme.T4Text
 import com.t4kash.app.ui.theme.T4TextMuted
+import com.t4kash.app.ui.viewmodel.IdentityVerificationViewModel
 import com.t4kash.app.ui.viewmodel.MarketplaceViewModel
+import com.t4kash.app.ui.viewmodel.WithdrawalsViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WalletScreen(
     viewModel: MarketplaceViewModel,
+    withdrawalsViewModel: WithdrawalsViewModel,
+    identityViewModel: IdentityVerificationViewModel,
     onBack: () -> Unit,
-    onOpenJob: (Int) -> Unit
+    onOpenJob: (Int) -> Unit,
+    onWithdraw: () -> Unit,
+    onOpenPayoutAccount: () -> Unit,
+    onOpenWithdrawals: () -> Unit,
+    onVerifyIdentity: () -> Unit
 ) {
     val state = viewModel.uiState
     val wallet = state.wallet
     val currentUserId = UserSession.currentUserId
+    val withdrawals = withdrawalsViewModel.uiState
+    val identity = identityViewModel.uiState
+    // Un servidor anterior no tiene esas rutas: no se las pide.
+    val supportsWithdrawals = wallet?.supportsWithdrawals == true
+    val snackbarHostState = remember { SnackbarHostState() }
     val refresh = {
         viewModel.loadWallet(force = true)
         viewModel.refreshJobs(force = true)
+        if (supportsWithdrawals) withdrawalsViewModel.load()
     }
+    val actions = WithdrawalActions(
+        onWithdraw = onWithdraw,
+        onVerifyIdentity = onVerifyIdentity,
+        onOpenAccount = onOpenPayoutAccount,
+        onOpenWithdrawals = onOpenWithdrawals,
+        onRetry = {
+            viewModel.loadWallet(force = true)
+            withdrawalsViewModel.load()
+        }
+    )
 
     LaunchedEffect(Unit) {
         viewModel.loadWallet()
         // De los trabajos sale el título de cada pago.
         viewModel.refreshJobs()
     }
+    LaunchedEffect(supportsWithdrawals) {
+        if (supportsWithdrawals) withdrawalsViewModel.load()
+    }
+    SnackbarMessage(
+        withdrawals.infoMessage,
+        snackbarHostState,
+        withdrawalsViewModel::clearInfo
+    )
 
     Scaffold(
         containerColor = T4Background,
@@ -89,7 +124,8 @@ fun WalletScreen(
                     }
                 }
             )
-        }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { innerPadding ->
         if (wallet == null && state.walletError == null) {
             T4LoadingState(
@@ -125,12 +161,44 @@ fun WalletScreen(
 
                 val summary = walletSummary(wallet, currentUserId)
                 summary.student?.let { totals ->
-                    item(key = "saldo-estudiante") { StudentBalanceCard(totals) }
+                    if (wallet.saldoDePrueba == true) {
+                        item(key = "saldo-de-prueba") { TestBalanceNotice() }
+                    }
+                    item(key = "saldo-estudiante") {
+                        StudentBalanceCard(totals, supportsWithdrawals)
+                    }
+                    val step = withdrawalStep(
+                        wallet = wallet,
+                        state = withdrawals,
+                        identityVerified = identity.status?.verificada,
+                        isLoadingIdentity = identity.isLoading
+                    )
+                    if (step != WithdrawalStep.Unavailable) {
+                        item(key = "retirar") {
+                            WithdrawalCard(
+                                step = step,
+                                minimum = wallet.minimumWithdrawal,
+                                isLoading = withdrawals.isLoading,
+                                actions = actions
+                            )
+                        }
+                        item(key = "accesos-retiros") {
+                            WithdrawalLinks(
+                                accountDetail = withdrawals.account?.summary
+                                    ?: "El banco donde recibís tu dinero",
+                                actions = actions
+                            )
+                        }
+                    }
                 }
                 summary.client?.let { totals ->
                     item(key = "saldo-cliente") { ClientTotalsCard(totals) }
                 }
-                if (wallet.pagos.any { it.isTestMode }) {
+                // Con saldo de prueba ya se avisó arriba.
+                if (
+                    wallet.pagos.any { it.isTestMode } &&
+                    (summary.student == null || wallet.saldoDePrueba != true)
+                ) {
                     item(key = "modo-prueba") { TestModeNotice() }
                 }
 
@@ -200,7 +268,7 @@ private fun WalletSectionTitle(text: String) {
 }
 
 @Composable
-private fun StudentBalanceCard(totals: StudentTotals) {
+private fun StudentBalanceCard(totals: StudentTotals, supportsWithdrawals: Boolean) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -219,14 +287,20 @@ private fun StudentBalanceCard(totals: StudentTotals) {
                     color = Color.White
                 )
             }
+            if (totals.inWithdrawal > 0) {
+                BalanceRow("En retiro, apartado de tu saldo", totals.inWithdrawal)
+            }
+            if (totals.withdrawn > 0) BalanceRow("Ya retirado", totals.withdrawn)
             BalanceRow("Retenido hasta que aprueben tu entrega", totals.held)
             BalanceRow("Comisión que se te descontó", totals.commission)
             BalanceRow("Total ganado, con el efectivo", totals.earned)
-            Text(
-                text = "Por ahora no se puede retirar a un banco: el saldo queda guardado en " +
-                    "tu cuenta de T4KASH.",
-                style = MaterialTheme.typography.bodyMedium
-            )
+            if (!supportsWithdrawals) {
+                Text(
+                    text = "Por ahora no se puede retirar a un banco: el saldo queda guardado " +
+                        "en tu cuenta de T4KASH.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
         }
     }
 }

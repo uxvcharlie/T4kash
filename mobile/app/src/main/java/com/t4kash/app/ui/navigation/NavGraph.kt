@@ -35,12 +35,15 @@ import com.t4kash.app.ui.screen.OpportunityMapScreen
 import com.t4kash.app.ui.screen.PostTaskScreen
 import com.t4kash.app.ui.screen.ProfileScreen
 import com.t4kash.app.ui.screen.PublicProfileScreen
+import com.t4kash.app.ui.screen.PayoutAccountScreen
 import com.t4kash.app.ui.screen.RegisterScreen
+import com.t4kash.app.ui.screen.RequestWithdrawalScreen
 import com.t4kash.app.ui.screen.ForgotPasswordScreen
 import com.t4kash.app.ui.screen.ResetPasswordScreen
 import com.t4kash.app.ui.screen.SettingsScreen
 import com.t4kash.app.ui.screen.SplashScreen
 import com.t4kash.app.ui.screen.WalletScreen
+import com.t4kash.app.ui.screen.WithdrawalsScreen
 import com.t4kash.app.ui.screen.VerifyEmailScreen
 import com.t4kash.app.ui.viewmodel.MarketplaceViewModel
 import com.t4kash.app.ui.viewmodel.IdentityVerificationViewModel
@@ -49,6 +52,7 @@ import com.t4kash.app.ui.viewmodel.CommunicationViewModel
 import com.t4kash.app.ui.viewmodel.NetworkViewModel
 import com.t4kash.app.ui.viewmodel.PeopleSafetyViewModel
 import com.t4kash.app.ui.viewmodel.PublicProfileViewModel
+import com.t4kash.app.ui.viewmodel.WithdrawalsViewModel
 import com.t4kash.app.ui.session.UserSession
 import com.t4kash.app.ui.session.clearLocalData
 
@@ -63,6 +67,7 @@ fun NavGraph(
     val publicProfileViewModel: PublicProfileViewModel = viewModel()
     val identityVerificationViewModel: IdentityVerificationViewModel = viewModel()
     val peopleSafetyViewModel: PeopleSafetyViewModel = viewModel()
+    val withdrawalsViewModel: WithdrawalsViewModel = viewModel()
     val session by UserSession.session.collectAsState()
     val context = LocalContext.current
 
@@ -78,6 +83,7 @@ fun NavGraph(
         publicProfileViewModel.syncSession()
         identityVerificationViewModel.syncSession()
         peopleSafetyViewModel.syncSession()
+        withdrawalsViewModel.syncSession()
         if (session != null) {
             marketplaceViewModel.refresh()
             communicationViewModel.refreshOverview()
@@ -485,6 +491,9 @@ fun NavGraph(
             DeleteAccountScreen(
                 viewModel = viewModel(),
                 onBack = { navController.popBackStack() },
+                onOpenWallet = {
+                    navController.navigate(Routes.WALLET) { launchSingleTop = true }
+                },
                 onDeleted = {
                     // Al terminar la sesión, el efecto de arriba lleva al inicio de sesión.
                     clearLocalData(context.applicationContext)
@@ -549,6 +558,7 @@ fun NavGraph(
             AdminScreen(
                 viewModel = marketplaceViewModel,
                 refundsViewModel = viewModel(),
+                withdrawalsViewModel = viewModel(),
                 onBack = { navController.popBackStack() }
             )
         }
@@ -582,12 +592,54 @@ fun NavGraph(
                 marketplaceViewModel.refreshCheckoutPaymentOnReturn()
                 onPauseOrDispose { }
             }
+            LaunchedEffect(Unit) { identityVerificationViewModel.loadUnlessVerified() }
             WalletScreen(
                 viewModel = marketplaceViewModel,
+                withdrawalsViewModel = withdrawalsViewModel,
+                identityViewModel = identityVerificationViewModel,
                 onBack = { navController.popBackStack() },
                 onOpenJob = { jobId ->
                     navController.navigate(Routes.jobDetails(jobId)) { launchSingleTop = true }
-                }
+                },
+                onWithdraw = { navController.openOnce(Routes.REQUEST_WITHDRAWAL) },
+                onOpenPayoutAccount = { navController.openOnce(Routes.PAYOUT_ACCOUNT) },
+                onOpenWithdrawals = { navController.openOnce(Routes.WITHDRAWALS) },
+                onVerifyIdentity = { navController.openOnce(Routes.IDENTITY_VERIFICATION) }
+            )
+        }
+        composable(Routes.REQUEST_WITHDRAWAL) {
+            LaunchedEffect(Unit) { identityVerificationViewModel.loadUnlessVerified() }
+            RequestWithdrawalScreen(
+                walletViewModel = marketplaceViewModel,
+                withdrawalsViewModel = withdrawalsViewModel,
+                identityViewModel = identityVerificationViewModel,
+                onBack = { navController.popBackStack() },
+                // Con la ruta: si la persona ya salió, no cierra la pantalla en la que está.
+                onRequested = {
+                    navController.popBackStack(Routes.REQUEST_WITHDRAWAL, inclusive = true)
+                },
+                onOpenAccount = { navController.openOnce(Routes.PAYOUT_ACCOUNT) },
+                onOpenWithdrawals = { navController.openOnce(Routes.WITHDRAWALS) },
+                onVerifyIdentity = { navController.openOnce(Routes.IDENTITY_VERIFICATION) }
+            )
+        }
+        composable(Routes.PAYOUT_ACCOUNT) {
+            val currentUser = session?.user ?: return@composable
+            PayoutAccountScreen(
+                viewModel = withdrawalsViewModel,
+                holderName = currentUser.fullName,
+                onBack = { navController.popBackStack() },
+                onSaved = {
+                    navController.popBackStack(Routes.PAYOUT_ACCOUNT, inclusive = true)
+                },
+                onOpenWithdrawals = { navController.openOnce(Routes.WITHDRAWALS) }
+            )
+        }
+        composable(Routes.WITHDRAWALS) {
+            WithdrawalsScreen(
+                viewModel = withdrawalsViewModel,
+                onBack = { navController.popBackStack() },
+                onWalletChanged = { marketplaceViewModel.loadWallet(force = true) }
             )
         }
         composable(Routes.ASSIGNED_JOBS) {
@@ -659,6 +711,11 @@ private fun NavHostController.closePrivateScreens() {
 // La aprobación llega por fuera de la app: hasta tenerla, se pregunta en cada entrada.
 private fun IdentityVerificationViewModel.loadUnlessVerified() =
     load(force = uiState.status?.verificada != true)
+
+/** Un doble toque no abre la pantalla dos veces. */
+private fun NavHostController.openOnce(route: String) {
+    navigate(route) { launchSingleTop = true }
+}
 
 private fun NavHostController.navigateBottom(route: String) {
     navigate(route) {

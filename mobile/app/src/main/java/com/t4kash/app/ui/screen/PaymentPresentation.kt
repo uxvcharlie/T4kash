@@ -121,7 +121,9 @@ internal data class StudentTotals(
     val available: Double,
     val held: Double,
     val earned: Double,
-    val commission: Double
+    val commission: Double,
+    val inWithdrawal: Double = 0.0,
+    val withdrawn: Double = 0.0
 )
 
 /** [paid] incluye lo que sigue protegido y deja afuera lo que se reembolsó. */
@@ -135,7 +137,8 @@ internal fun walletSummary(wallet: WalletDto, userId: Int?): WalletSummary {
     val asStudent = wallet.pagos.filter { it.idEstudiante == userId }
     val asClient = wallet.pagos.filter { it.idCliente == userId }
     val hasBalance = wallet.balanceDisponible > 0 || wallet.fondosRetenidos > 0 ||
-        wallet.totalGanado > 0
+        wallet.totalGanado > 0 || (wallet.enRetiro ?: 0.0) > 0 ||
+        (wallet.totalRetirado ?: 0.0) > 0
     fun List<PaymentDto>.sumClientTotal(vararg states: String): Double =
         filter { payment -> states.any(payment::hasStatus) }
             .sumOf { it.montoTotalCliente.toMoney() }
@@ -147,7 +150,9 @@ internal fun walletSummary(wallet: WalletDto, userId: Int?): WalletSummary {
             earned = wallet.totalGanado,
             commission = asStudent.filter { it.hasStatus("PAGO_LIBERADO") }
                 .sumOf { it.comisionEstudiante.toMoney() }
-                .toDouble()
+                .toDouble(),
+            inWithdrawal = wallet.enRetiro ?: 0.0,
+            withdrawn = wallet.totalRetirado ?: 0.0
         ).takeIf { hasBalance || asStudent.isNotEmpty() || asClient.isEmpty() },
         client = ClientTotals(
             paid = asClient.sumClientTotal(
