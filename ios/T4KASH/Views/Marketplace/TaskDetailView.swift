@@ -15,6 +15,7 @@ struct TaskDetailView: View {
     @State private var showEditor = false
     @State private var confirmCancel = false
     @State private var confirmClaim = false
+    @State private var confirmWithdraw = false
     @State private var isClaiming = false
 
     var body: some View {
@@ -80,7 +81,7 @@ struct TaskDetailView: View {
                     }
 
                     if let application = viewModel.myApplication {
-                        myApplicationCard(application)
+                        myApplicationCard(application, viewModel: viewModel)
                     }
 
                     actions(task: task, viewModel: viewModel)
@@ -125,7 +126,7 @@ struct TaskDetailView: View {
                 .presentationDetents([.medium, .large])
             }
             .sheet(isPresented: $showReportSheet) {
-                ReportTaskSheet { categoria, descripcion in
+                ReportSheet { categoria, descripcion in
                     await viewModel.report(categoria: categoria, descripcion: descripcion)
                 }
                 .presentationDetents([.medium])
@@ -361,7 +362,10 @@ struct TaskDetailView: View {
         .disabled((client.nombreUsuario ?? "").isEmpty)
     }
 
-    private func myApplicationCard(_ application: Application) -> some View {
+    private func myApplicationCard(
+        _ application: Application,
+        viewModel: TaskDetailViewModel
+    ) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             SectionHeader("Tu postulación")
 
@@ -389,8 +393,21 @@ struct TaskDetailView: View {
                 value: DisplayFormatter.dateTime(application.fechaPostulacion),
                 icon: "clock"
             )
+
+            if viewModel.canWithdrawApplication {
+                Button("Retirar postulación") { confirmWithdraw = true }
+                    .buttonStyle(DestructiveButtonStyle())
+            }
         }
         .cardSurface()
+        .alert("¿Retirar tu postulación?", isPresented: $confirmWithdraw) {
+            Button("No, volver", role: .cancel) {}
+            Button("Retirar", role: .destructive) {
+                Task { await viewModel.withdrawApplication() }
+            }
+        } message: {
+            Text(viewModel.withdrawMessage)
+        }
     }
 
     @ViewBuilder
@@ -431,7 +448,9 @@ struct TaskDetailView: View {
                     .foregroundStyle(Theme.Color.textMuted)
                     .multilineTextAlignment(.center)
             } else if viewModel.canApply {
-                Button("Postularme") { showApplySheet = true }
+                Button(viewModel.myApplication == nil ? "Postularme" : "Volver a postularme") {
+                    showApplySheet = true
+                }
                     .buttonStyle(PrimaryButtonStyle())
             } else if viewModel.myApplication != nil {
                 Text("Ya te postulaste a esta oportunidad.")
@@ -540,8 +559,12 @@ struct ApplyToTaskSheet: View {
     }
 }
 
-/// Formulario de reporte de una oportunidad.
-struct ReportTaskSheet: View {
+/// Formulario para reportar una oportunidad o a una persona.
+struct ReportSheet: View {
+    var titulo = "Reportar"
+    var categorias = Domain.CategoriaReporte.allCases
+    /// La hoja tapa los avisos de la pantalla: el error va adentro.
+    var error: String?
     let onSubmit: (Domain.CategoriaReporte, String) async -> Bool
 
     @Environment(\.dismiss) private var dismiss
@@ -551,9 +574,13 @@ struct ReportTaskSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let error {
+                    Section { InlineErrorBanner(message: error) }
+                }
+
                 Section("Motivo") {
                     Picker("Categoría", selection: $categoria) {
-                        ForEach(Domain.CategoriaReporte.allCases) { option in
+                        ForEach(categorias) { option in
                             Text(option.label).tag(option)
                         }
                     }
@@ -580,7 +607,7 @@ struct ReportTaskSheet: View {
                     .disabled(descripcion.count > 700)
                 }
             }
-            .navigationTitle("Reportar")
+            .navigationTitle(titulo)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

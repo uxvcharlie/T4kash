@@ -126,6 +126,17 @@ struct AuthRepository {
         try await client.sendIgnoringResponse(.empty("auth/logout", method: .post))
     }
 
+    /// `POST /account/delete` — 409 si queda dinero o trabajos sin resolver.
+    func deleteAccount(password: String) async throws {
+        try await client.sendIgnoringResponse(
+            try .json(
+                "account/delete",
+                method: .post,
+                body: DeleteAccountRequest(password: password)
+            )
+        )
+    }
+
     // MARK: - Catálogos institucionales
 
     /// `GET /identity/universities`

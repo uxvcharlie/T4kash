@@ -225,6 +225,14 @@ struct Wallet: Codable, Equatable {
     let disputas: [PaymentDispute]
     let reembolsos: [Refund]
     let desembolsos: [Payout]
+    // Un servidor anterior a los retiros no los envía.
+    var enRetiro: Decimal? = nil
+    var totalRetirado: Decimal? = nil
+    var montoMinimoRetiro: Decimal? = nil
+    var saldoDePrueba: Bool? = nil
+
+    var admiteRetiros: Bool { montoMinimoRetiro != nil }
+    var minimoRetiro: Decimal { montoMinimoRetiro ?? 0 }
 
     /// Estado vacío coherente para el primer render, antes de la primera carga.
     static let empty = Wallet(

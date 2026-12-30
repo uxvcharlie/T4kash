@@ -102,10 +102,17 @@ enum Domain {
         static let rechazada = "RECHAZADA"
         static let canceladaTarea = "CANCELADA_TAREA"
         static let canceladaLimite = "CANCELADA_LIMITE"
+        static let retirada = "RETIRADA"
+
+        /// `ApplicationService.MAX_APPLICATION_ATTEMPTS`
+        static let maximoIntentos = 3
+        /// Con cualquier otro estado, el backend no admite un intento nuevo.
+        static let permiteReintento: Set<String> = [rechazada, retirada, canceladaLimite]
 
         static func label(_ raw: String) -> String {
             switch raw {
             case pendiente: "Pendiente"
+            case retirada: "Retirada"
             case aceptada: "Aceptada"
             case rechazada: "Rechazada"
             case canceladaTarea: "Tarea cancelada"
@@ -122,6 +129,7 @@ enum Domain {
         /// El cliente aprobó la entrega y falta que el estudiante confirme el efectivo.
         static let pagoEfectivoPendiente = "PAGO_EFECTIVO_PENDIENTE"
         static let finalizado = "FINALIZADO"
+        static let cancelado = "CANCELADO"
         static let canceladoDisputa = "CANCELADO_DISPUTA"
 
         static func label(_ raw: String) -> String {
@@ -130,6 +138,7 @@ enum Domain {
             case enProceso: "En proceso"
             case pagoEfectivoPendiente: "Efectivo por confirmar"
             case finalizado: "Finalizado"
+            case cancelado: "Cancelado"
             case canceladoDisputa: "Cancelado por disputa"
             default: raw.humanizedCode
             }
@@ -202,6 +211,12 @@ enum Domain {
         static let enDisputa = "EN_DISPUTA"
         static let reembolsado = "REEMBOLSADO"
 
+        /// Estados en los que nadie puso dinero todavía, según `PaymentService`.
+        static let sinDinero: Set<String> = [
+            pendientePago, pagoRegistrado, pagoFallido, pagoCancelado,
+            pagoExpirado, pagoRevocado, pagoExternoPendiente,
+        ]
+
         static func label(_ raw: String) -> String {
             switch raw {
             case pendientePago: "Pendiente de pago"
@@ -217,6 +232,66 @@ enum Domain {
             case pagoRevocado: "Pago revocado"
             case enDisputa: "En disputa"
             case reembolsado: "Reembolsado"
+            default: raw.humanizedCode
+            }
+        }
+    }
+
+    /// `finance.entity.Banco`
+    enum Banco: String, CaseIterable, Identifiable {
+        case bac = "BAC"
+        case banpro = "BANPRO"
+        case lafise = "LAFISE"
+        case ficohsa = "FICOHSA"
+        case bdf = "BDF"
+        case avanz = "AVANZ"
+        case atlantida = "ATLANTIDA"
+
+        var id: String { rawValue }
+
+        var label: String {
+            switch self {
+            case .bac: "BAC"
+            case .banpro: "Banpro"
+            case .lafise: "LAFISE"
+            case .ficohsa: "Ficohsa"
+            case .bdf: "BDF"
+            case .avanz: "Avanz"
+            case .atlantida: "Atlántida"
+            }
+        }
+    }
+
+    /// `finance.entity.TipoCuenta`
+    enum TipoCuenta: String, CaseIterable, Identifiable {
+        case ahorro = "AHORRO"
+        case corriente = "CORRIENTE"
+
+        var id: String { rawValue }
+
+        var label: String {
+            switch self {
+            case .ahorro: "Ahorro"
+            case .corriente: "Corriente"
+            }
+        }
+    }
+
+    /// Estados de `retiros.estado_retiro`.
+    enum EstadoRetiro {
+        static let pendiente = "PENDIENTE"
+        static let enProceso = "EN_PROCESO"
+        static let pagado = "PAGADO"
+        static let cancelado = "CANCELADO"
+        static let rechazado = "RECHAZADO"
+
+        static func label(_ raw: String) -> String {
+            switch raw {
+            case pendiente: "Pedido"
+            case enProceso: "En proceso"
+            case pagado: "Pagado"
+            case cancelado: "Cancelado"
+            case rechazado: "Rechazado"
             default: raw.humanizedCode
             }
         }
@@ -405,6 +480,9 @@ enum Domain {
             case .otro: "Otro motivo"
             }
         }
+
+        /// Una persona no se reporta por publicación duplicada.
+        static let dePersonas = allCases.filter { $0 != .publicacionDuplicada }
     }
 
     /// `ReportService.VALID_REVIEW_STATES`

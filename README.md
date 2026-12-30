@@ -73,7 +73,7 @@ flowchart LR
 | Calificaciones y reputación | Operativo |
 | KYC de identidad | Integrado con Didit Hosted Sessions |
 | Notificaciones push FCM | Listas en backend y Android; falta agregar `mobile/app/google-services.json` del proyecto de Firebase y probar un envío real |
-| Aplicación iOS (SwiftUI) | Implementada contra la misma API; pendiente de compilar y probar en Xcode |
+| Aplicación iOS (SwiftUI) | Compila y pasa sus pruebas en GitHub Actions; pendiente de recorrerla en un iPhone |
 
 ## Funciones principales
 

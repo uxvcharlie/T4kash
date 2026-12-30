@@ -36,6 +36,41 @@ struct ModerationRepository {
         )
     }
 
+    /// `POST /users/{id}/reports`
+    func reportUser(
+        userId: Int,
+        categoria: Domain.CategoriaReporte,
+        descripcion: String?
+    ) async throws -> Report {
+        try await client.send(
+            try .json(
+                "users/\(userId)/reports",
+                method: .post,
+                body: CreateUserReportRequest(
+                    categoria: categoria.rawValue,
+                    descripcion: descripcion
+                )
+            )
+        )
+    }
+
+    // MARK: - Personas bloqueadas
+
+    /// `GET /blocks` — las personas que bloqueé.
+    func blockedPeople() async throws -> [PublicIdentity] {
+        try await client.send(.get("blocks"))
+    }
+
+    /// `POST /users/{id}/block`
+    func block(userId: Int) async throws {
+        try await client.sendIgnoringResponse(.empty("users/\(userId)/block", method: .post))
+    }
+
+    /// `DELETE /users/{id}/block`
+    func unblock(userId: Int) async throws {
+        try await client.sendIgnoringResponse(.empty("users/\(userId)/block", method: .delete))
+    }
+
     // MARK: - Administración (rol ADMIN)
 
     /// `GET /admin/summary`

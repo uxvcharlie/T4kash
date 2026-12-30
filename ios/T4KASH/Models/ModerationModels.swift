@@ -57,6 +57,11 @@ struct CreateTaskReportRequest: Encodable {
     let descripcion: String?
 }
 
+struct CreateUserReportRequest: Encodable {
+    let categoria: String
+    let descripcion: String?
+}
+
 struct ReviewReportRequest: Encodable {
     let estadoReporte: String
     let observacion: String?

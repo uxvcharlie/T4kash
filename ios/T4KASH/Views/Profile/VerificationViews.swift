@@ -215,3 +215,29 @@ struct IdentityVerificationView: View {
         }
     }
 }
+
+/// Abre la verificación de identidad desde pantallas que no tienen el perfil cargado.
+struct IdentityVerificationEntry: View {
+    @Environment(AppDependencies.self) private var dependencies
+    @Environment(SessionStore.self) private var session
+
+    @State private var viewModel: ProfileViewModel?
+
+    var body: some View {
+        Group {
+            if let viewModel {
+                IdentityVerificationView(viewModel: viewModel)
+            } else {
+                LoadingStateView()
+            }
+        }
+        .onAppear {
+            guard viewModel == nil else { return }
+            viewModel = ProfileViewModel(
+                auth: dependencies.auth,
+                identityVerification: dependencies.identityVerification,
+                session: session
+            )
+        }
+    }
+}

@@ -31,6 +31,11 @@ struct ConversationView: View {
                         .lineLimit(1)
                 }
             }
+            if let userId = conversation.idParticipante {
+                ToolbarItem(placement: .topBarTrailing) {
+                    PersonSafetyMenu(userId: userId, nombre: conversation.participanteVisible)
+                }
+            }
         }
         .onAppear {
             if viewModel == nil {

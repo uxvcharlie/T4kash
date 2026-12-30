@@ -46,14 +46,17 @@ final class APIClient: @unchecked Sendable {
     @discardableResult
     func send<T: Decodable>(_ request: APIRequest, as type: T.Type = T.self) async throws -> T {
         let data = try await perform(request)
-        do {
-            return try JSONCoding.decoder.decode(T.self, from: data)
-        } catch let error as DecodingError {
-            APILogger.failure(error, path: request.path)
-            throw APIError.decoding(Self.describe(error))
-        } catch {
-            throw APIError.decoding(error.localizedDescription)
-        }
+        return try decode(data, path: request.path)
+    }
+
+    /// Igual que `send`, pero devuelve `nil` si el backend contesta 204 sin cuerpo.
+    func sendIfPresent<T: Decodable>(
+        _ request: APIRequest,
+        as type: T.Type = T.self
+    ) async throws -> T? {
+        let data = try await perform(request)
+        guard !data.isEmpty else { return nil }
+        return try decode(data, path: request.path)
     }
 
     /// Ejecuta la petición descartando el cuerpo de la respuesta.
@@ -91,6 +94,17 @@ final class APIClient: @unchecked Sendable {
     }
 
     // MARK: - Núcleo
+
+    private func decode<T: Decodable>(_ data: Data, path: String) throws -> T {
+        do {
+            return try JSONCoding.decoder.decode(T.self, from: data)
+        } catch let error as DecodingError {
+            APILogger.failure(error, path: path)
+            throw APIError.decoding(Self.describe(error))
+        } catch {
+            throw APIError.decoding(error.localizedDescription)
+        }
+    }
 
     private func perform(_ request: APIRequest) async throws -> Data {
         let urlRequest = try request.urlRequest(

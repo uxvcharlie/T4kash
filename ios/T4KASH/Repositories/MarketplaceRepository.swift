@@ -116,11 +116,24 @@ struct MarketplaceRepository {
         try await client.send(.empty("applications/\(id)/reject", method: .post))
     }
 
+    /// `POST /applications/{id}/withdraw` — solo mientras está `PENDIENTE`.
+    func withdrawApplication(id: Int) async throws -> Application {
+        try await client.send(.empty("applications/\(id)/withdraw", method: .post))
+    }
+
     // MARK: - Trabajos y entregas
 
     /// `GET /jobs`
     func jobs() async throws -> [Job] {
         try await client.send(.get("jobs"))
+    }
+
+    /// `POST /jobs/{id}/cancel` — cualquiera de las dos partes, antes de que se mueva el
+    /// dinero y sin entregas.
+    func cancelJob(id: Int, motivo: String?) async throws -> Job {
+        try await client.send(
+            try .json("jobs/\(id)/cancel", method: .post, body: CancelJobRequest(motivo: motivo))
+        )
     }
 
     /// `GET /jobs/{id}/deliveries`

@@ -145,6 +145,46 @@ final class JobDetailViewModel {
         return payment.fondosRetenidos && !payment.enDisputa
     }
 
+    /// El backend cancela solo si nadie puso dinero y todavía no hay entregas.
+    var canCancelJob: Bool {
+        guard isClient || isStudent else { return false }
+        guard job.estadoTrabajo == Domain.EstadoTrabajo.pendientePago || job.enProceso else {
+            return false
+        }
+        guard let deliveries = deliveries.value, deliveries.isEmpty else { return false }
+        guard let payment else { return true }
+        return Domain.EstadoPago.sinDinero.contains(payment.estadoPago)
+    }
+
+    var cancelJobMessage: String {
+        let consecuencia = isClient
+            ? "Le avisamos al estudiante. Nadie paga nada. Tu publicación también queda cancelada: "
+                + "si todavía necesitás ayuda, vas a tener que publicar otra."
+            : "Le avisamos al cliente. No se te paga nada y queda libre tu lugar para tomar otro trabajo."
+        return consecuencia + " Esta acción no se puede deshacer."
+    }
+
+    /// `CancelJobRequest.motivo` admite hasta 300 caracteres. Lo ve la otra persona.
+    static let maximumCancelReason = 300
+
+    func cancelJob(motivo: String) async {
+        let texto = String(
+            motivo.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maximumCancelReason)
+        )
+        do {
+            job = try await marketplace.cancelJob(
+                id: job.idTrabajo,
+                motivo: texto.isEmpty ? nil : texto
+            )
+            successMessage = "El trabajo quedó cancelado."
+            await load()
+        } catch {
+            actionError = ErrorPresenter.message(for: error)
+            // Si cambió por otro lado, la pantalla tiene que mostrar en qué quedó.
+            if case .conflict = error as? APIError { await load() }
+        }
+    }
+
     func load() async {
         if deliveries.value == nil { deliveries = .loading }
 

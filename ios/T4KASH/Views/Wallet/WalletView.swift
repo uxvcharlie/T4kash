@@ -11,6 +11,8 @@ struct WalletView: View {
     @State private var state: LoadState<Wallet> = .idle
     @State private var section: Section = .movimientos
     @State private var actionError: String?
+    @State private var withdrawals: WithdrawalsViewModel?
+    @State private var showWithdrawalRequest = false
 
     enum Section: String, CaseIterable, Identifiable {
         case movimientos = "Movimientos"
@@ -36,7 +38,20 @@ struct WalletView: View {
                             InlineErrorBanner(message: actionError) { self.actionError = nil }
                         }
 
+                        if let info = withdrawals?.infoMessage {
+                            InlineSuccessBanner(message: info)
+                        }
+
                         balanceCard(wallet)
+
+                        if let withdrawals {
+                            WithdrawalCard(
+                                viewModel: withdrawals,
+                                wallet: wallet,
+                                onRequest: { showWithdrawalRequest = true },
+                                onReload: load
+                            )
+                        }
 
                         Picker("Sección", selection: $section) {
                             ForEach(Section.allCases) { option in
@@ -54,11 +69,27 @@ struct WalletView: View {
                     .padding(Theme.Spacing.md)
                 }
                 .refreshable { await load() }
+                .sheet(isPresented: $showWithdrawalRequest) {
+                    if let withdrawals {
+                        RequestWithdrawalSheet(
+                            viewModel: withdrawals,
+                            wallet: wallet,
+                            onRequested: load
+                        )
+                    }
+                }
             }
         }
         .screenBackground()
         .navigationTitle("Billetera")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            guard withdrawals == nil else { return }
+            withdrawals = WithdrawalsViewModel(
+                finance: dependencies.finance,
+                identityVerification: dependencies.identityVerification
+            )
+        }
         .task { await load() }
     }
 
@@ -90,6 +121,15 @@ struct WalletView: View {
                     value: DisplayFormatter.money(wallet.totalGanado, currencyCode: wallet.moneda),
                     icon: "chart.line.uptrend.xyaxis",
                     tint: Theme.Color.success
+                )
+            }
+
+            if let enRetiro = wallet.enRetiro, enRetiro > 0 {
+                Divider().overlay(Theme.Color.border)
+                DetailRow(
+                    label: "En retiro",
+                    value: DisplayFormatter.money(enRetiro, currencyCode: wallet.moneda),
+                    icon: "arrow.up.right.circle"
                 )
             }
 
@@ -292,6 +332,16 @@ struct WalletView: View {
     }
 
     private func load() async {
+        async let walletLoad: Void = loadWallet()
+        async let withdrawalsLoad: Void = loadWithdrawals()
+        _ = await (walletLoad, withdrawalsLoad)
+    }
+
+    private func loadWithdrawals() async {
+        await withdrawals?.load()
+    }
+
+    private func loadWallet() async {
         if state.value == nil { state = .loading }
         do {
             state = .loaded(try await dependencies.finance.wallet())
