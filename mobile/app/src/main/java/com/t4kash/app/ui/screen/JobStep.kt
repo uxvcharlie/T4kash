@@ -4,7 +4,9 @@ import com.t4kash.app.ui.components.T4StatusLabel
 import com.t4kash.app.ui.components.T4StatusTone
 import com.t4kash.app.ui.components.jobStatusLabel
 import com.t4kash.app.ui.components.paymentStatusLabel
+import com.t4kash.app.ui.formatApiDateTime
 import com.t4kash.app.ui.model.DeliveryDto
+import com.t4kash.app.ui.model.DeliveryReviewDto
 import com.t4kash.app.ui.model.JobDto
 import com.t4kash.app.ui.model.PaymentDto
 import java.text.SimpleDateFormat
@@ -66,7 +68,7 @@ internal fun jobStep(
     val payment = job.pago
     val isClient = role == JobRole.CLIENT
     return when (job.currentStatus()) {
-        "PENDIENTE_PAGO" -> paymentStep(payment, role, now)
+        "PENDIENTE_PAGO" -> paymentStep(payment, role, now, job.fechaLimitePago)
         "EN_PROCESO" -> if (payment.hasStatus("EN_DISPUTA")) {
             JobStep(
                 status = paymentStatusLabel("EN_DISPUTA"),
@@ -158,7 +160,12 @@ internal fun jobPermissions(
     )
 }
 
-private fun paymentStep(payment: PaymentDto?, role: JobRole?, now: String): JobStep {
+private fun paymentStep(
+    payment: PaymentDto?,
+    role: JobRole?,
+    now: String,
+    deadline: String?
+): JobStep {
     val code = payment?.estadoPago?.uppercase(Locale.ROOT)
     val status = when (code) {
         null, "PENDIENTE_PAGO" -> jobStatusLabel("PENDIENTE_PAGO")
@@ -181,7 +188,8 @@ private fun paymentStep(payment: PaymentDto?, role: JobRole?, now: String): JobS
         return JobStep(
             status = status,
             title = "Falta que el cliente pague",
-            detail = "No empecés todavía. Te avisamos cuando el dinero esté protegido.",
+            detail = "No empecés todavía. Te avisamos cuando el dinero esté protegido." +
+                deadline.sentence { " Si no paga antes del $it, el trabajo se cancela." },
             turn = JobTurn.OTHER,
             action = JobAction.CHECK_PAYMENT.takeIf { role != null && payment != null }
         )
@@ -190,7 +198,8 @@ private fun paymentStep(payment: PaymentDto?, role: JobRole?, now: String): JobS
         return JobStep(
             status = status,
             title = "Tenés un pago abierto en Pagadito",
-            detail = "Comprobá el pago para ver si ya se completó.",
+            detail = "Comprobá el pago para ver si ya se completó." +
+                deadline.sentence { " Si no pagás antes del $it, el trabajo se cancela." },
             turn = JobTurn.MINE,
             action = JobAction.CHECK_PAYMENT
         )
@@ -213,7 +222,7 @@ private fun paymentStep(payment: PaymentDto?, role: JobRole?, now: String): JobS
 
             else -> "El dinero queda protegido y el estudiante lo recibe cuando aprobés " +
                 "su entrega."
-        },
+        } + deadline.sentence { " Si no pagás antes del $it, el trabajo se cancela." },
         turn = JobTurn.MINE,
         action = JobAction.PAY.takeIf { payment != null }
     )
@@ -228,7 +237,9 @@ private fun workStep(
     val payment = job.pago
     val isCash = payment?.isCash == true
     val isProtected = payment.hasStatus("FONDOS_RETENIDOS")
-    if (deliveries.orEmpty().any { it.isPendingReview }) {
+    val pendingReview = deliveries.orEmpty().firstOrNull { it.isPendingReview }
+    if (pendingReview != null) {
+        val deadline = pendingReview.fechaAprobacionAutomatica
         val status = T4StatusLabel("Entrega por revisar", T4StatusTone.PENDING)
         return if (role == JobRole.CLIENT) {
             JobStep(
@@ -240,6 +251,8 @@ private fun workStep(
                 } else {
                     "Si está bien, aprobala y el estudiante recibe el pago. Si falta algo, " +
                         "pedí cambios."
+                } + deadline.sentence {
+                    " Si no respondés antes del $it, se aprueba sola y el pago se libera."
                 },
                 turn = JobTurn.MINE,
                 action = JobAction.REVIEW_DELIVERY
@@ -248,7 +261,8 @@ private fun workStep(
             JobStep(
                 status = status,
                 title = "El cliente tiene que revisar la entrega",
-                detail = "Si pide cambios, vas a poder enviar otra versión.",
+                detail = "Si pide cambios, vas a poder enviar otra versión." +
+                    deadline.sentence { " Si no responde antes del $it, tu pago se libera solo." },
                 turn = JobTurn.OTHER
             )
         }
@@ -333,6 +347,13 @@ private fun JobDto.currentStatus(): String {
         code
     }
 }
+
+/** Un servidor anterior no manda los plazos: sin fecha no se dice nada. */
+private fun String?.sentence(text: (String) -> String): String =
+    if (isNullOrBlank()) "" else text(formatApiDateTime(this))
+
+internal val DeliveryReviewDto.author: String
+    get() = if (idUsuarioRevisa == null) "T4KASH" else "Cambios que pidió el cliente"
 
 internal val PaymentDto.isCash: Boolean
     get() = metodoPago.equals("EFECTIVO", ignoreCase = true)

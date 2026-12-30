@@ -139,7 +139,7 @@ internal fun DeliveryCard(
 
         delivery.revisiones.lastOrNull { !it.observacion.isNullOrBlank() }?.let { review ->
             DeliveryNote(
-                author = "Cambios que pidió el cliente",
+                author = review.author,
                 text = review.observacion.orEmpty(),
                 date = review.fechaRevision
             )

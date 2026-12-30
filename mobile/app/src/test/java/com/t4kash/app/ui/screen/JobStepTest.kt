@@ -2,6 +2,7 @@ package com.t4kash.app.ui.screen
 
 import com.t4kash.app.ui.components.T4StatusTone
 import com.t4kash.app.ui.model.DeliveryDto
+import com.t4kash.app.ui.model.DeliveryReviewDto
 import com.t4kash.app.ui.model.JobDto
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -266,6 +267,45 @@ class JobStepTest {
         assertTrue(isPast("2026-12-24T09:59:59.123456", NOW))
         assertFalse(isPast("2026-12-24T10:00:01", NOW))
         assertFalse(isPast(null, NOW))
+    }
+
+    @Test
+    fun unpaidJob_saysWhenItIsCancelledToBothSides() {
+        val job = job("PENDIENTE_PAGO", protectedPayment("PENDIENTE_PAGO", canPay = true))
+            .copy(fechaLimitePago = "2026-12-25T09:30:00")
+
+        listOf(client(job), student(job)).forEach { step ->
+            assertTrue(step.detail, step.detail.contains("25/12/2026 · 09:30"))
+            assertTrue(step.detail, step.detail.contains("se cancela"))
+        }
+        // Con Pagadito verificando el pago ya no corre el plazo.
+        val verifying = job.copy(pago = protectedPayment("PAGO_EN_VERIFICACION"))
+        listOf(client(verifying), student(verifying)).forEach { step ->
+            assertFalse(step.detail, step.detail.contains("se cancela"))
+        }
+    }
+
+    @Test
+    fun unansweredDelivery_saysWhenItIsApprovedAlone() {
+        val job = job("EN_PROCESO", protectedPayment("FONDOS_RETENIDOS"))
+        val waiting = listOf(delivery("ENVIADA").copy(fechaAprobacionAutomatica = "2026-12-31T18:00:00"))
+
+        listOf(client(job, waiting), student(job, waiting)).forEach { step ->
+            assertTrue(step.detail, step.detail.contains("31/12/2026 · 18:00"))
+        }
+        // Un servidor anterior, o un pago en efectivo, no manda la fecha.
+        val withoutDate = listOf(delivery("ENVIADA"))
+        listOf(client(job, withoutDate), student(job, withoutDate)).forEach { step ->
+            assertFalse(step.detail, step.detail.contains("antes del"))
+        }
+    }
+
+    @Test
+    fun reviewNote_isOnlyAttributedToTheClientWhenTheClientWroteIt() {
+        val byClient = DeliveryReviewDto(1, 1, 7, "CAMBIOS_SOLICITADOS", "Falta una parte", NOW, "REGISTRADA")
+
+        assertEquals("Cambios que pidió el cliente", byClient.author)
+        assertEquals("T4KASH", byClient.copy(idUsuarioRevisa = null).author)
     }
 
     private fun client(job: JobDto, deliveries: List<DeliveryDto> = emptyList()) =
