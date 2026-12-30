@@ -315,6 +315,28 @@ class MarketplaceFlowPostgresqlIntegrationTest {
     }
 
     @Test
+    void whoWasNotChosenFindsOut() throws Exception {
+        Session client = client();
+        Session chosen = student();
+        Session other = student();
+        Session withdrawn = student();
+        Integer taskId = task(client, "100");
+        Integer applicationId = apply(chosen, taskId);
+        apply(other, taskId);
+        send(post("/api/applications/{id}/withdraw", apply(withdrawn, taskId)), withdrawn, "")
+                .andExpect(status().isOk());
+
+        send(post("/api/applications/{id}/accept", applicationId), client, "{\"metodoPago\":\"PAGADITO\"}")
+                .andExpect(status().isOk());
+
+        assertNotification(other, "POSTULACION", taskId);
+        // Ni al elegido ni a quien ya se habia retirado.
+        for (Session person : List.of(chosen, withdrawn)) {
+            assertThat(count("notificaciones WHERE tipo = 'POSTULACION' AND id_usuario = " + person.userId())).isZero();
+        }
+    }
+
+    @Test
     void processAndDatabaseSessionsUseNicaraguaTime() throws Exception {
         assertThat(ZoneId.systemDefault()).isEqualTo(ZoneId.of("America/Managua"));
         assertThat(jdbcTemplate.queryForObject("SELECT LOCALTIMESTAMP", LocalDateTime.class))

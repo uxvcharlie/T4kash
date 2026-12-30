@@ -78,7 +78,8 @@ class ApplicationServiceTest {
                 notificationService,
                 null,
                 identityVerificationPolicy,
-                null
+                null,
+                new DeadlinePolicy(7, 24)
         );
         lenient().when(identityVerificationPolicy.isApproved(any())).thenReturn(true);
     }

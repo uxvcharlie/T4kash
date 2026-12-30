@@ -23,7 +23,6 @@ import com.t4kash.api.marketplace.repository.TrabajoAsignadoRepository;
 import com.t4kash.api.marketplace.repository.UsuarioEstudianteRepository;
 import com.t4kash.api.moderation.service.UserBlockService;
 import org.springframework.stereotype.Service;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -65,8 +64,8 @@ public class ApplicationService {
     private final PaymentService paymentService;
     private final IdentityVerificationPolicyService identityVerificationPolicy;
     private final UserBlockService userBlockService;
+    private final DeadlinePolicy deadlinePolicy;
 
-    @Autowired
     public ApplicationService(
             PostulacionRepository postulacionRepository,
             TrabajoAsignadoRepository trabajoRepository,
@@ -76,7 +75,8 @@ public class ApplicationService {
             NotificationService notificationService,
             PaymentService paymentService,
             IdentityVerificationPolicyService identityVerificationPolicy,
-            UserBlockService userBlockService
+            UserBlockService userBlockService,
+            DeadlinePolicy deadlinePolicy
     ) {
         this.postulacionRepository = postulacionRepository;
         this.trabajoRepository = trabajoRepository;
@@ -87,20 +87,7 @@ public class ApplicationService {
         this.paymentService = paymentService;
         this.identityVerificationPolicy = identityVerificationPolicy;
         this.userBlockService = userBlockService;
-    }
-
-    public ApplicationService(
-            PostulacionRepository postulacionRepository,
-            TrabajoAsignadoRepository trabajoRepository,
-            UsuarioEstudianteRepository estudianteRepository,
-            TaskService taskService,
-            ConversationService conversationService,
-            NotificationService notificationService
-    ) {
-        this(
-                postulacionRepository, trabajoRepository, estudianteRepository,
-                taskService, conversationService, notificationService, null, null, null
-        );
+        this.deadlinePolicy = deadlinePolicy;
     }
 
     @Transactional(readOnly = true)
@@ -260,7 +247,7 @@ public class ApplicationService {
         trabajo.setEstadoTrabajo(ESTADO_TRABAJO_EN_PROCESO);
         TrabajoAsignado savedJob = trabajoRepository.save(trabajo);
 
-        rejectRemainingApplications(savedApplication);
+        rejectRemainingApplications(savedApplication, tarea);
         if (activeJobs(currentUserId) >= MAX_ACTIVE_JOBS) {
             cancelPendingApplicationsForLimit(
                     currentUserId,
@@ -352,7 +339,7 @@ public class ApplicationService {
 
         taskService.save(tarea);
         postulacionRepository.save(postulacion);
-        rejectRemainingApplications(postulacion);
+        rejectRemainingApplications(postulacion, tarea);
         TrabajoAsignado savedJob = trabajoRepository.save(trabajo);
         if (currentJobs + 1 >= MAX_ACTIVE_JOBS) {
             cancelPendingApplicationsForLimit(
@@ -371,7 +358,8 @@ public class ApplicationService {
                 TipoNotificacion.TRABAJO,
                 savedJob.getIdTrabajo()
         );
-        JobResponse response = JobResponse.fromEntity(savedJob, tarea);
+        JobResponse response = JobResponse.fromEntity(savedJob, tarea)
+                .withPaymentDeadline(deadlinePolicy.paymentDeadline(savedJob, LocalDateTime.now()));
         if (paymentService == null) {
             return response;
         }
@@ -426,7 +414,7 @@ public class ApplicationService {
         return new ResourceNotFoundException("No encontramos esa postulación.");
     }
 
-    private void rejectRemainingApplications(Postulacion acceptedApplication) {
+    private void rejectRemainingApplications(Postulacion acceptedApplication, Tarea task) {
         List<Postulacion> remainingApplications =
                 postulacionRepository
                         .findByIdTareaAndEstadoPostulacionAndIdPostulacionNot(
@@ -438,6 +426,13 @@ public class ApplicationService {
                 application.setEstadoPostulacion(ESTADO_POSTULACION_RECHAZADA)
         );
         postulacionRepository.saveAll(remainingApplications);
+        remainingApplications.forEach(application -> notificationService.create(
+                application.getIdEstudiante(),
+                "Postulación no seleccionada",
+                "El cliente eligió a otra persona para " + task.getTitulo() + ".",
+                TipoNotificacion.POSTULACION,
+                task.getIdTarea()
+        ));
     }
 
     private void cancelPendingApplicationsForLimit(
