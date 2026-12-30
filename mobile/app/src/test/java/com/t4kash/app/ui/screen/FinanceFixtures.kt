@@ -65,6 +65,6 @@ internal fun job(
 ).copy(pago = payment, fechaEntregaEsperada = deadline)
 
 internal fun delivery(status: String): DeliveryDto = Gson().fromJson(
-    """{"idEntrega":5,"idTrabajo":9,"estadoEntrega":"$status","comentarios":[],"revisiones":[]}""",
+    """{"idEntrega":5,"idTrabajo":9,"descripcionEntrega":"","fechaEntrega":"","estadoEntrega":"$status","comentarios":[],"revisiones":[]}""",
     DeliveryDto::class.java
 )

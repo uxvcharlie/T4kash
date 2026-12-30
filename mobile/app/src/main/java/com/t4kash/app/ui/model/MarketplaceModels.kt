@@ -206,7 +206,9 @@ data class JobDto(
     val pago: PaymentDto? = null,
     val idCliente: Int? = null,
     val tituloTarea: String? = null,
-    val cliente: PublicIdentityDto? = null
+    val cliente: PublicIdentityDto? = null,
+    /** Hasta cuándo se puede pagar. Solo viene mientras el trabajo espera el pago. */
+    val fechaLimitePago: String? = null
 ) {
     val displayTitle: String
         get() = tituloTarea?.takeIf { it.isNotBlank() } ?: "Trabajo #$idTrabajo"
@@ -246,7 +248,8 @@ data class DeliveryCommentDto(
 data class DeliveryReviewDto(
     val idRevisionEntrega: Int,
     val idEntrega: Int,
-    val idUsuarioRevisa: Int,
+    /** `null` si nadie la revisó a tiempo y se aprobó sola. */
+    val idUsuarioRevisa: Int?,
     val resultadoRevision: String,
     val observacion: String?,
     val fechaRevision: String,
@@ -260,7 +263,9 @@ data class DeliveryDto(
     val fechaEntrega: String,
     val estadoEntrega: String,
     val comentarios: List<DeliveryCommentDto> = emptyList(),
-    val revisiones: List<DeliveryReviewDto> = emptyList()
+    val revisiones: List<DeliveryReviewDto> = emptyList(),
+    /** Cuándo se aprueba sola si el cliente no responde. Solo con dinero protegido. */
+    val fechaAprobacionAutomatica: String? = null
 )
 
 data class CreateRatingRequest(
