@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -30,6 +31,30 @@ public interface TrabajoAsignadoRepository extends JpaRepository<TrabajoAsignado
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT trabajo FROM TrabajoAsignado trabajo WHERE trabajo.idTrabajo = :idTrabajo")
     Optional<TrabajoAsignado> findByIdForUpdate(@Param("idTrabajo") Integer idTrabajo);
+
+    @Query("""
+            SELECT trabajo.idTrabajo FROM TrabajoAsignado trabajo
+            WHERE trabajo.estadoTrabajo = 'PENDIENTE_PAGO'
+              AND trabajo.fechaAvisoPago IS NULL
+              AND trabajo.fechaInicio <= :iniciadoHasta
+            ORDER BY trabajo.fechaInicio
+            """)
+    List<Integer> findUnpaidWithoutNotice(
+            @Param("iniciadoHasta") LocalDateTime iniciadoHasta, Pageable pageable
+    );
+
+    @Query("""
+            SELECT trabajo.idTrabajo FROM TrabajoAsignado trabajo
+            WHERE trabajo.estadoTrabajo = 'PENDIENTE_PAGO'
+              AND trabajo.fechaAvisoPago <= :avisadoHasta
+              AND trabajo.fechaInicio <= :iniciadoHasta
+            ORDER BY trabajo.fechaInicio
+            """)
+    List<Integer> findUnpaidNoticedBefore(
+            @Param("avisadoHasta") LocalDateTime avisadoHasta,
+            @Param("iniciadoHasta") LocalDateTime iniciadoHasta,
+            Pageable pageable
+    );
 
     long countByIdEstudianteAndEstadoTrabajo(
             Integer idEstudiante,

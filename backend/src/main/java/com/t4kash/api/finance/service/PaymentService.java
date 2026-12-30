@@ -479,15 +479,8 @@ public class PaymentService {
             return;
         }
         requireParticipant(payment, currentUserId);
-        String token = payment.getReferenciaProveedor();
-        if (token == null || !UNPAID_STATES.contains(payment.getEstadoPago())) {
-            return;
-        }
         try {
-            PagaditoClient.TransactionStatus status = pagaditoClient.getStatus(token);
-            if (Set.of("COMPLETED", "VERIFYING").contains(status.status())) {
-                applyStatusOfToken(token, status, "CANCEL_CHECK:" + token);
-            }
+            applyChargeOfOpenLink(payment);
         } catch (PaymentProviderException exception) {
             LOGGER.warn(
                     "No se pudo consultar el pago {} en Pagadito antes de cancelar: {}",
@@ -495,6 +488,33 @@ public class PaymentService {
                     exception.getMessage()
             );
         }
+    }
+
+    /**
+     * Lo mismo, pero sin nadie que haya decidido cancelar: si Pagadito no responde, la excepcion
+     * sale de aqui y el trabajo se queda como esta hasta el proximo intento.
+     */
+    public void syncBeforeExpiring(Integer jobId) {
+        paymentRepository.findByIdTrabajo(jobId).ifPresent(this::applyChargeOfOpenLink);
+    }
+
+    private void applyChargeOfOpenLink(Pago payment) {
+        String token = payment.getReferenciaProveedor();
+        if (token == null || !UNPAID_STATES.contains(payment.getEstadoPago())) {
+            return;
+        }
+        PagaditoClient.TransactionStatus status = pagaditoClient.getStatus(token);
+        if (Set.of("COMPLETED", "VERIFYING").contains(status.status())) {
+            applyStatusOfToken(token, status, "CANCEL_CHECK:" + token);
+        }
+    }
+
+    /**
+     * Hay dinero del cliente esperando a que se apruebe la entrega. No carga el pago: quien despues lo
+     * bloquee para liberarlo tiene que leerlo de nuevo, y no una copia de antes de una disputa.
+     */
+    public boolean holdsFunds(Integer jobId) {
+        return paymentRepository.existsByIdTrabajoAndEstadoPago(jobId, FUNDS_HELD);
     }
 
     /** Cancela un pago que quien llama ya bloqueo, solo si el dinero no se movio. */

@@ -12,16 +12,15 @@ public record DeliveryResponse(
         LocalDateTime fechaEntrega,
         String estadoEntrega,
         List<DeliveryCommentResponse> comentarios,
-        List<DeliveryReviewResponse> revisiones
+        List<DeliveryReviewResponse> revisiones,
+        LocalDateTime fechaAprobacionAutomatica
 ) {
-    public static DeliveryResponse fromEntity(Entrega entrega) {
-        return fromEntity(entrega, List.of(), List.of());
-    }
 
     public static DeliveryResponse fromEntity(
             Entrega entrega,
             List<DeliveryCommentResponse> comentarios,
-            List<DeliveryReviewResponse> revisiones
+            List<DeliveryReviewResponse> revisiones,
+            LocalDateTime fechaAprobacionAutomatica
     ) {
         return new DeliveryResponse(
                 entrega.getIdEntrega(),
@@ -30,7 +29,8 @@ public record DeliveryResponse(
                 entrega.getFechaEntrega(),
                 entrega.getEstadoEntrega(),
                 comentarios,
-                revisiones
+                revisiones,
+                fechaAprobacionAutomatica
         );
     }
 }

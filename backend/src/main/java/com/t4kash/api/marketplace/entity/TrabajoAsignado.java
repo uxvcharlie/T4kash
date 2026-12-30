@@ -32,6 +32,10 @@ public class TrabajoAsignado {
     @Column(name = "estado_trabajo", nullable = false, length = 30)
     private String estadoTrabajo;
 
+    /** Cuando se le aviso al cliente que, si no paga, el trabajo se cancela. */
+    @Column(name = "fecha_aviso_pago")
+    private LocalDateTime fechaAvisoPago;
+
     public Integer getIdTrabajo() {
         return idTrabajo;
     }
@@ -78,5 +82,13 @@ public class TrabajoAsignado {
 
     public void setEstadoTrabajo(String estadoTrabajo) {
         this.estadoTrabajo = estadoTrabajo;
+    }
+
+    public LocalDateTime getFechaAvisoPago() {
+        return fechaAvisoPago;
+    }
+
+    public void setFechaAvisoPago(LocalDateTime fechaAvisoPago) {
+        this.fechaAvisoPago = fechaAvisoPago;
     }
 }

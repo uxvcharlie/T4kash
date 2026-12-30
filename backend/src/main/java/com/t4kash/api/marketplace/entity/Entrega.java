@@ -29,6 +29,10 @@ public class Entrega {
     @Column(name = "estado_entrega", nullable = false, length = 30)
     private String estadoEntrega;
 
+    /** Cuando se le aviso al cliente que, si no responde, la entrega se aprueba sola. */
+    @Column(name = "fecha_aviso_aprobacion")
+    private LocalDateTime fechaAvisoAprobacion;
+
     public Integer getIdEntrega() {
         return idEntrega;
     }
@@ -67,5 +71,13 @@ public class Entrega {
 
     public void setEstadoEntrega(String estadoEntrega) {
         this.estadoEntrega = estadoEntrega;
+    }
+
+    public LocalDateTime getFechaAvisoAprobacion() {
+        return fechaAvisoAprobacion;
+    }
+
+    public void setFechaAvisoAprobacion(LocalDateTime fechaAvisoAprobacion) {
+        this.fechaAvisoAprobacion = fechaAvisoAprobacion;
     }
 }
