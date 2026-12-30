@@ -90,6 +90,8 @@ struct Job: Codable, Identifiable, Equatable {
     // Un servidor anterior no los envía.
     var idCliente: Int? = nil
     var tituloTarea: String? = nil
+    /// Hasta cuándo se puede pagar. Solo viene mientras el trabajo espera el pago.
+    var fechaLimitePago: Date? = nil
 
     var id: Int { idTrabajo }
     var estadoLegible: String { Domain.EstadoTrabajo.label(estadoTrabajo) }
@@ -127,7 +129,8 @@ struct DeliveryComment: Codable, Identifiable, Equatable {
 struct DeliveryReview: Codable, Identifiable, Equatable {
     let idRevisionEntrega: Int
     let idEntrega: Int
-    let idUsuarioRevisa: Int
+    /// `nil` si nadie la revisó a tiempo y se aprobó sola.
+    let idUsuarioRevisa: Int?
     let resultadoRevision: String
     let observacion: String?
     let fechaRevision: Date?
@@ -145,6 +148,8 @@ struct Delivery: Codable, Identifiable, Equatable {
     let estadoEntrega: String
     let comentarios: [DeliveryComment]
     let revisiones: [DeliveryReview]
+    /// Cuándo se aprueba sola si el cliente no responde. Solo con dinero protegido.
+    var fechaAprobacionAutomatica: Date? = nil
 
     var id: Int { idEntrega }
     var estadoLegible: String { Domain.EstadoEntrega.label(estadoEntrega) }

@@ -17,12 +17,16 @@ final class JobDetailViewModelTests: XCTestCase {
         super.tearDown()
     }
 
-    private func deliveryJSON(estado: String) -> String {
+    private func deliveryJSON(
+        estado: String,
+        aprobacion: String = "null",
+        revisiones: String = "[]"
+    ) -> String {
         """
         {
           "idEntrega": 3, "idTrabajo": 1, "descripcionEntrega": "Primera versión",
           "fechaEntrega": "2026-09-02T10:00:00", "estadoEntrega": "\(estado)",
-          "comentarios": [], "revisiones": []
+          "comentarios": [], "revisiones": \(revisiones), "fechaAprobacionAutomatica": \(aprobacion)
         }
         """
     }
@@ -43,14 +47,16 @@ final class JobDetailViewModelTests: XCTestCase {
         metodo: String = "PAGADITO",
         pago: String = "FONDOS_RETENIDOS",
         entregas: String = "[]",
-        calificaciones: String = "[]"
+        calificaciones: String = "[]",
+        limitePago: String = "null"
     ) {
         let payment = PaymentFixtures.json(metodo: metodo, estado: pago)
         let job = """
         {
           "idTrabajo": 1, "idTarea": 5, "idEstudiante": \(studentId),
           "fechaInicio": null, "fechaEntregaEsperada": null,
-          "estadoTrabajo": "\(trabajo)", "estudiante": null, "pago": \(payment)
+          "estadoTrabajo": "\(trabajo)", "estudiante": null, "pago": \(payment),
+          "fechaLimitePago": \(limitePago)
         }
         """
         MockURLProtocol.handler = { request in
@@ -90,6 +96,82 @@ final class JobDetailViewModelTests: XCTestCase {
             attachments: AttachmentRepository(client: client),
             currentUserId: userId
         )
+    }
+
+    // MARK: - Plazos
+
+    func testBothSidesSeeWhenAnUnpaidJobIsCancelled() async {
+        stub(
+            trabajo: "PENDIENTE_PAGO",
+            pago: "PENDIENTE_PAGO",
+            limitePago: "\"2026-09-02T09:30:00\""
+        )
+
+        let client = makeViewModel(userId: clientId)
+        await client.load()
+        XCTAssertEqual(
+            client.paymentDeadlineNotice,
+            "Si no pagás antes del 02/09/2026 · 09:30, el trabajo se cancela."
+        )
+
+        let student = makeViewModel(userId: studentId)
+        await student.load()
+        XCTAssertEqual(
+            student.paymentDeadlineNotice,
+            "Si el cliente no paga antes del 02/09/2026 · 09:30, el trabajo se cancela."
+        )
+    }
+
+    func testThePaymentDeadlineIsHiddenWhilePagaditoVerifies() async {
+        stub(
+            trabajo: "PENDIENTE_PAGO",
+            pago: "PAGO_EN_VERIFICACION",
+            limitePago: "\"2026-09-02T09:30:00\""
+        )
+
+        let client = makeViewModel(userId: clientId)
+        await client.load()
+
+        XCTAssertNil(client.paymentDeadlineNotice)
+    }
+
+    func testBothSidesSeeWhenADeliveryIsApprovedAlone() async {
+        let delivery = deliveryJSON(estado: "ENVIADA", aprobacion: "\"2026-09-09T10:00:00\"")
+        stub(trabajo: "EN_PROCESO", entregas: "[\(delivery)]")
+
+        let client = makeViewModel(userId: clientId)
+        await client.load()
+        XCTAssertEqual(
+            client.approvalDeadlineNotice,
+            "Si no respondés antes del 09/09/2026 · 10:00, la entrega se aprueba sola y el pago se libera."
+        )
+
+        let student = makeViewModel(userId: studentId)
+        await student.load()
+        XCTAssertEqual(
+            student.approvalDeadlineNotice,
+            "Si el cliente no responde antes del 09/09/2026 · 10:00, tu pago se libera solo."
+        )
+    }
+
+    /// Nadie la revisó: el backend manda `idUsuarioRevisa` en `null`.
+    func testADeliveryApprovedAloneCanBeRead() async {
+        let review = """
+        [{
+          "idRevisionEntrega": 1, "idEntrega": 3, "idUsuarioRevisa": null,
+          "resultadoRevision": "APROBADA", "observacion": "Se aprobó sola.",
+          "fechaRevision": "2026-09-09T10:00:00", "estadoRevision": "REGISTRADA"
+        }]
+        """
+        let delivery = deliveryJSON(estado: "APROBADA", revisiones: review)
+        stub(trabajo: "FINALIZADO", pago: "PAGO_LIBERADO", entregas: "[\(delivery)]")
+
+        let student = makeViewModel(userId: studentId)
+        await student.load()
+
+        XCTAssertEqual(student.latestDelivery?.revisiones.count, 1)
+        XCTAssertNil(student.latestDelivery?.revisiones.first?.idUsuarioRevisa)
+        XCTAssertNil(student.approvalDeadlineNotice)
     }
 
     // MARK: - Efectivo

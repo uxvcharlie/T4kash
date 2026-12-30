@@ -104,6 +104,30 @@ final class JobDetailViewModel {
         return "El efectivo se paga en persona al entregar el trabajo. T4KASH no retiene este dinero."
     }
 
+    /// Un trabajo que nadie paga se cancela solo. Mientras Pagadito verifica no corre el plazo.
+    var paymentDeadlineNotice: String? {
+        guard job.estadoTrabajo == Domain.EstadoTrabajo.pendientePago,
+              payment?.estadoPago != Domain.EstadoPago.pagoEnVerificacion,
+              let limite = job.fechaLimitePago
+        else { return nil }
+        let fecha = DisplayFormatter.dateTime(limite)
+        return isClient
+            ? "Si no pagás antes del \(fecha), el trabajo se cancela."
+            : "Si el cliente no paga antes del \(fecha), el trabajo se cancela."
+    }
+
+    /// Una entrega que nadie revisa se aprueba sola y libera el pago.
+    var approvalDeadlineNotice: String? {
+        guard let latest = latestDelivery,
+              latest.estadoEntrega == Domain.EstadoEntrega.enviada,
+              let limite = latest.fechaAprobacionAutomatica
+        else { return nil }
+        let fecha = DisplayFormatter.dateTime(limite)
+        return isClient
+            ? "Si no respondés antes del \(fecha), la entrega se aprueba sola y el pago se libera."
+            : "Si el cliente no responde antes del \(fecha), tu pago se libera solo."
+    }
+
     /// Lo que implica aprobar cambia con el método: en efectivo no hay fondos retenidos.
     var approveMessage: String {
         if payment?.esEfectivo == true {

@@ -229,6 +229,12 @@ struct JobDetailView: View {
                 )
             }
 
+            if let notice = viewModel.paymentDeadlineNotice {
+                Label(notice, systemImage: "clock")
+                    .font(Theme.Font.footnote)
+                    .foregroundStyle(Theme.Color.text)
+            }
+
             paymentActions(payment: payment, viewModel: viewModel)
         }
         .cardSurface()
@@ -292,6 +298,12 @@ struct JobDetailView: View {
     private func deliveriesSection(viewModel: JobDetailViewModel) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             SectionHeader("Entregas")
+
+            if let notice = viewModel.approvalDeadlineNotice {
+                Label(notice, systemImage: "clock")
+                    .font(Theme.Font.footnote)
+                    .foregroundStyle(Theme.Color.text)
+            }
 
             switch viewModel.deliveries {
             case .idle, .loading:
