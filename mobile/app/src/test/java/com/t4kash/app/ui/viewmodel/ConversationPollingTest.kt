@@ -10,10 +10,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationPollingTest {
@@ -30,14 +30,14 @@ class ConversationPollingTest {
         api.on("getMessages") { emptyList<MessageDto>() }
         api.on("markConversationRead") { }
         val visible = launch { viewModel.watchConversation(1, intervalMillis = 10) }
-        delay(100)
+        // Sin contar con que la máquina llegue a tiempo: alcanza con que vuelva a consultar.
+        withTimeout(10_000) { while (api.count("getMessages") < 2) delay(5) }
         visible.cancel()
         visible.join()
         val callsWhenHidden = api.count("getMessages")
 
         delay(100)
 
-        assertTrue(callsWhenHidden > 1)
         assertEquals(callsWhenHidden, api.count("getMessages"))
     }
 
