@@ -53,7 +53,8 @@ public class MetodoCobro {
     private TipoCuenta tipoCuenta;
     @Column(name = "titular", length = 120)
     private String titular;
-    @Column(name = "numero_cuenta", length = 20)
+    /** Cifrado: solo lo lee AccountNumberCipher. */
+    @Column(name = "numero_cuenta", length = 120)
     private String numeroCuenta;
 
     public Integer getIdMetodoCobro() { return idMetodoCobro; }
@@ -64,6 +65,8 @@ public class MetodoCobro {
     public TipoCuenta getTipoCuenta() { return tipoCuenta; }
     public String getTitular() { return titular; }
     public String getNumeroCuenta() { return numeroCuenta; }
+    /** Ata el numero cifrado a esta fila y a esta persona. */
+    public String contextoDeCifrado() { return idUsuario + ":" + referenciaTokenizada; }
     public void setIdUsuario(Integer value) { this.idUsuario = value; }
     public void setProveedor(String value) { this.proveedor = value; }
     public void setAliasMetodo(String value) { this.aliasMetodo = value; }

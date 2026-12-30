@@ -1,6 +1,5 @@
 package com.t4kash.api.finance.dto;
 
-import com.t4kash.api.finance.entity.EstadoRetiro;
 import com.t4kash.api.finance.entity.MetodoCobro;
 import com.t4kash.api.finance.entity.Retiro;
 import com.t4kash.api.identity.dto.PublicIdentityResponse;
@@ -27,12 +26,12 @@ public record AdminWithdrawalResponse(
         PublicIdentityResponse atendidoPor,
         String numeroCuenta
 ) {
-    /** El numero completo solo sale mientras alguien esta transfiriendo. */
     public static AdminWithdrawalResponse fromEntity(
             Retiro withdrawal,
             MetodoCobro account,
             PublicIdentityResponse person,
-            PublicIdentityResponse admin
+            PublicIdentityResponse admin,
+            String accountNumber
     ) {
         WithdrawalResponse base = WithdrawalResponse.fromEntity(withdrawal, account);
         return new AdminWithdrawalResponse(
@@ -52,7 +51,7 @@ public record AdminWithdrawalResponse(
                 account.getTitular(),
                 account.getTipoCuenta() == null ? null : account.getTipoCuenta().name(),
                 admin,
-                withdrawal.getEstadoRetiro() == EstadoRetiro.EN_PROCESO ? account.getNumeroCuenta() : null
+                accountNumber
         );
     }
 

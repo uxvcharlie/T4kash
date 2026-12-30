@@ -1,8 +1,11 @@
 package com.t4kash.api;
 
 import com.jayway.jsonpath.JsonPath;
+import com.t4kash.api.finance.repository.MetodoCobroRepository;
 import com.t4kash.api.finance.repository.PagoRepository;
 import com.t4kash.api.finance.repository.RetiroRepository;
+import com.t4kash.api.finance.service.AccountNumberCipher;
+import com.t4kash.api.finance.service.AccountNumberKeyRotation;
 import com.t4kash.api.finance.service.StudentBalance;
 import com.t4kash.api.finance.service.StudentBalanceService;
 import com.t4kash.api.identity.service.VerificationEmailService;
@@ -63,6 +66,7 @@ class WithdrawalPostgresqlIntegrationTest {
     private static final String THIRD_ADMIN_EMAIL = "admin.retiros.tres@gmail.com";
     private static final String PASSWORD = "Clave12345";
     private static final String ACCOUNT_NUMBER = "36012345678";
+    private static final String ENCRYPTION_KEY = "clave-vigente-de-prueba-0123456789-abcd";
     private static final AtomicInteger SEQUENCE = new AtomicInteger();
     private static Session admin;
 
@@ -82,6 +86,7 @@ class WithdrawalPostgresqlIntegrationTest {
         registry.add("app.rate-limit.auth-requests-per-minute", () -> "1000");
         registry.add("app.rate-limit.email-requests-per-window", () -> "1000");
         registry.add("app.scheduling.enabled", () -> "false");
+        registry.add("app.payouts.encryption-key", () -> ENCRYPTION_KEY);
         registry.add("app.auth.admin-emails", () -> String.join(",", ADMIN_EMAIL, OTHER_ADMIN_EMAIL, THIRD_ADMIN_EMAIL));
     }
 
@@ -99,6 +104,9 @@ class WithdrawalPostgresqlIntegrationTest {
 
     @Autowired
     private RetiroRepository withdrawalRepository;
+
+    @Autowired
+    private MetodoCobroRepository accountRepository;
 
     @MockitoBean
     private VerificationEmailService emailService;
@@ -648,6 +656,74 @@ class WithdrawalPostgresqlIntegrationTest {
     }
 
     // --- Esquema ------------------------------------------------------------------
+
+    @Test
+    void theAccountNumberIsStoredEncrypted() throws Exception {
+        Session student = studentWithAccount("300.00");
+
+        assertThat(storedNumber(student)).startsWith("v1.").doesNotContain(ACCOUNT_NUMBER);
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                "UPDATE metodos_cobro_usuario SET numero_cuenta = ? WHERE id_usuario = ?",
+                ACCOUNT_NUMBER, student.userId()
+        )).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    /** Los numeros guardados antes de cifrar y los de una clave anterior se renuevan al arrancar. */
+    @Test
+    void theNumbersAlreadyStoredAreEncryptedWithTheCurrentKey() throws Exception {
+        Session plain = studentWithAccount("300.00");
+        Session oldKey = studentWithAccount("300.00");
+        Session lostKey = studentWithAccount("300.00");
+        String previous = "clave-anterior-de-prueba-0123456789-abc";
+        storeAsIs(plain, ACCOUNT_NUMBER);
+        storeAsIs(oldKey, new AccountNumberCipher(previous, "", true).encrypt(ACCOUNT_NUMBER, contextOf(oldKey)));
+        String unreadable = new AccountNumberCipher("clave-perdida-de-prueba-0123456789-abc", "", true)
+                .encrypt(ACCOUNT_NUMBER, contextOf(lostKey));
+        storeAsIs(lostKey, unreadable);
+
+        AccountNumberCipher rotated = new AccountNumberCipher(ENCRYPTION_KEY, previous, true);
+        new AccountNumberKeyRotation(accountRepository, rotated).afterSingletonsInstantiated();
+
+        for (Session student : List.of(plain, oldKey)) {
+            assertThat(rotated.usesCurrentKey(storedNumber(student))).isTrue();
+            Integer id = requested(student, "300.00");
+            take(id).andExpect(status().isOk()).andExpect(jsonPath("$.numeroCuenta").value(ACCOUNT_NUMBER));
+            reject(id).andExpect(status().isOk());
+        }
+        // Con la clave perdida no se toca nada, y quien paga se entera en vez de ver un numero malo.
+        assertThat(storedNumber(lostKey)).isEqualTo(unreadable);
+        Integer id = requested(lostKey, "300.00");
+        take(id).andExpect(status().isConflict());
+        assertThat(state(id)).isEqualTo("PENDIENTE");
+        reject(id).andExpect(status().isOk());
+    }
+
+    private String storedNumber(Session student) {
+        return jdbcTemplate.queryForObject(
+                "SELECT numero_cuenta FROM metodos_cobro_usuario WHERE id_usuario = ?", String.class, student.userId()
+        );
+    }
+
+    private String contextOf(Session student) {
+        return jdbcTemplate.queryForObject(
+                "SELECT id_usuario || ':' || referencia_tokenizada FROM metodos_cobro_usuario WHERE id_usuario = ?",
+                String.class, student.userId()
+        );
+    }
+
+    /** Como quedo una fila escrita antes de esta version, cuando la base no exigia el cifrado. */
+    private void storeAsIs(Session student, String number) {
+        transactionTemplate.executeWithoutResult(status -> {
+            jdbcTemplate.execute("ALTER TABLE metodos_cobro_usuario DROP CONSTRAINT ck_metodos_cobro_numero_cifrado");
+            jdbcTemplate.update(
+                    "UPDATE metodos_cobro_usuario SET numero_cuenta = ? WHERE id_usuario = ?", number, student.userId()
+            );
+            jdbcTemplate.execute("""
+                    ALTER TABLE metodos_cobro_usuario ADD CONSTRAINT ck_metodos_cobro_numero_cifrado
+                    CHECK (numero_cuenta LIKE 'v1.%') NOT VALID
+                    """);
+        });
+    }
 
     @Test
     void theDatabaseRejectsWhatTheServiceShouldNeverWrite() throws Exception {
