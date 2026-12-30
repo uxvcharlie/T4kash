@@ -43,6 +43,7 @@ public class PayoutAccountService {
     private final PasswordConfirmationService passwordConfirmation;
     private final NotificationService notificationService;
     private final AuditService auditService;
+    private final AccountNumberCipher numberCipher;
     private final TransactionTemplate transactions;
 
     public PayoutAccountService(
@@ -52,6 +53,7 @@ public class PayoutAccountService {
             PasswordConfirmationService passwordConfirmation,
             NotificationService notificationService,
             AuditService auditService,
+            AccountNumberCipher numberCipher,
             TransactionTemplate transactions
     ) {
         this.accountRepository = accountRepository;
@@ -60,6 +62,7 @@ public class PayoutAccountService {
         this.passwordConfirmation = passwordConfirmation;
         this.notificationService = notificationService;
         this.auditService = auditService;
+        this.numberCipher = numberCipher;
         this.transactions = transactions;
     }
 
@@ -144,7 +147,7 @@ public class PayoutAccountService {
         account.setBanco(bank);
         account.setTipoCuenta(type);
         account.setTitular(holder.trim().replaceAll("\\s+", " "));
-        account.setNumeroCuenta(number);
+        account.setNumeroCuenta(numberCipher.encrypt(number, account.contextoDeCifrado()));
         return accountRepository.save(account);
     }
 

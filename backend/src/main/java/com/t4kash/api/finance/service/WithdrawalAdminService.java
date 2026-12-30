@@ -43,6 +43,7 @@ public class WithdrawalAdminService {
     private final PublicProfileService profileService;
     private final NotificationService notificationService;
     private final AuditService auditService;
+    private final AccountNumberCipher numberCipher;
 
     public WithdrawalAdminService(
             RetiroRepository withdrawalRepository,
@@ -52,7 +53,8 @@ public class WithdrawalAdminService {
             UsuarioRolRepository roleRepository,
             PublicProfileService profileService,
             NotificationService notificationService,
-            AuditService auditService
+            AuditService auditService,
+            AccountNumberCipher numberCipher
     ) {
         this.withdrawalRepository = withdrawalRepository;
         this.accountRepository = accountRepository;
@@ -62,6 +64,7 @@ public class WithdrawalAdminService {
         this.profileService = profileService;
         this.notificationService = notificationService;
         this.auditService = auditService;
+        this.numberCipher = numberCipher;
     }
 
     @Transactional(readOnly = true)
@@ -86,6 +89,9 @@ public class WithdrawalAdminService {
                     "Los pagos liberados de esta persona ya no cubren este retiro. Revisá sus pagos o rechazalo."
             );
         }
+        // Si no se puede leer, no hay a donde transferir: se avisa antes de tomarlo.
+        MetodoCobro account = accountOf(withdrawal);
+        numberCipher.decrypt(account.getNumeroCuenta(), account.contextoDeCifrado());
         Map<String, Object> before = WithdrawalService.auditData(withdrawal);
         return advance(
                 adminId, withdrawal, EstadoRetiro.EN_PROCESO, "TOMAR_RETIRO", before,
@@ -189,8 +195,8 @@ public class WithdrawalAdminService {
 
     /** Lo que se escribe aqui llega a avisos y auditoria, donde el numero no puede estar. */
     private void requireWithoutAccountNumber(String text, MetodoCobro account) {
-        if (account.getNumeroCuenta() != null
-                && text.replaceAll("[\\s-]", "").contains(account.getNumeroCuenta())) {
+        String number = readableNumber(account);
+        if (number != null && text.replaceAll("[\\s-]", "").contains(number)) {
             throw new IllegalArgumentException("No escribás el número de cuenta de la persona en este campo.");
         }
     }
@@ -242,9 +248,25 @@ public class WithdrawalAdminService {
                         withdrawal,
                         accounts.get(withdrawal.getIdMetodoCobro()),
                         people.get(withdrawal.getIdUsuario()),
-                        people.get(withdrawal.getIdAdmin())
+                        people.get(withdrawal.getIdAdmin()),
+                        // El numero completo solo sale mientras alguien esta transfiriendo.
+                        withdrawal.getEstadoRetiro() == EstadoRetiro.EN_PROCESO
+                                ? readableNumber(accounts.get(withdrawal.getIdMetodoCobro()))
+                                : null
                 ))
                 .toList();
+    }
+
+    /** Null si no hay numero o no se puede leer: un retiro ilegible no impide ver ni cerrar los demas. */
+    private String readableNumber(MetodoCobro account) {
+        if (account.getNumeroCuenta() == null) {
+            return null;
+        }
+        try {
+            return numberCipher.decrypt(account.getNumeroCuenta(), account.contextoDeCifrado());
+        } catch (UnreadableAccountNumberException exception) {
+            return null;
+        }
     }
 
     private MetodoCobro accountOf(Retiro withdrawal) {
