@@ -88,7 +88,7 @@ const PRIVACY: LegalDoc = {
         "Los pagos con tarjeta pasan por Pagadito en modo Sandbox: es un entorno de pruebas y no mueve dinero real. No uses una tarjeta real.",
         "A Pagadito le enviamos el monto, una referencia y el título del trabajo. Los datos de la tarjeta se escriben en su página; T4KASH no los recibe.",
         "Guardamos los montos, las tarifas, el estado de cada pago, los movimientos y las disputas.",
-        "Para retirar tu saldo guardamos tu banco, el tipo y el número de cuenta, y el nombre del titular. Vos ves solo los últimos cuatro dígitos; el número completo lo ve la persona de administración mientras hace la transferencia.",
+        "Para retirar tu saldo guardamos tu banco, el tipo y el número de cuenta, y el nombre del titular. El número se guarda cifrado. Vos ves solo los últimos cuatro dígitos; el número completo lo ve la persona de administración mientras hace la transferencia.",
       ],
     },
     {
@@ -170,13 +170,13 @@ const TERMS: LegalDoc = {
       title: "Tarifa y pago protegido",
       items: [
         "En los pagos con Pagadito, T4KASH suma 10 % al contratante sobre el precio acordado y descuenta 5 % al estudiante. Por un trabajo de C$ 1,000.00, el contratante paga C$ 1,100.00 y el estudiante recibe C$ 950.00.",
+        "Quien contrata tiene 24 horas para pagar desde que acepta una propuesta. Le avisamos antes, y si no paga, el trabajo se cancela.",
         "El pago queda retenido cuando Pagadito lo confirma y se libera cuando el contratante aprueba la entrega.",
         "Desde la app Android, el estudiante puede pedir el retiro de su saldo a una cuenta bancaria. Lo transfiere una persona de administración, no es automático. El mínimo es de C$ 100.00, o todo el saldo si es menor.",
         "Hoy Pagadito funciona en modo Sandbox: los pagos, las liberaciones, los reembolsos y los retiros son simulados y no mueven dinero real.",
       ],
       pending: [
         "Condiciones de los pagos reales: impuestos, plazos de los retiros y comprobantes.",
-        "Qué pasa si el contratante no aprueba ni disputa una entrega.",
       ],
     },
     {
@@ -189,6 +189,7 @@ const TERMS: LegalDoc = {
       title: "Entregas y disputas",
       items: [
         "El contratante puede aprobar una entrega o pedir correcciones.",
+        "En los pagos protegidos, si no hace ninguna de las dos cosas ni hay una disputa abierta en 7 días, la entrega se aprueba sola y el pago se libera al estudiante. Le avisamos al menos 2 días antes.",
         "Mientras los fondos están retenidos, cualquiera de las dos partes puede abrir una disputa. El pago se congela y un administrador decide si se libera al estudiante o se reembolsa al contratante.",
         "Los pagos en efectivo no se pueden disputar dentro de la app.",
       ],
