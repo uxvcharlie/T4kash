@@ -14,6 +14,8 @@ struct JobDetailView: View {
     @State private var showRatingSheet = false
     @State private var deliveryForChanges: Delivery?
     @State private var confirmApprove: Delivery?
+    @State private var confirmCancelJob = false
+    @State private var cancelReason = ""
 
     var body: some View {
         Group {
@@ -75,10 +77,24 @@ struct JobDetailView: View {
                     }
                     .cardSurface()
                 }
+
+                if viewModel.canCancelJob {
+                    Button("Cancelar trabajo") { confirmCancelJob = true }
+                        .buttonStyle(DestructiveButtonStyle())
+                }
             }
             .padding(Theme.Spacing.md)
         }
         .refreshable { await viewModel.load() }
+        .alert("¿Cancelar el trabajo?", isPresented: $confirmCancelJob) {
+            TextField("Motivo (opcional, lo ve la otra persona)", text: $cancelReason)
+            Button("No, volver", role: .cancel) {}
+            Button("Sí, cancelar", role: .destructive) {
+                Task { await viewModel.cancelJob(motivo: cancelReason) }
+            }
+        } message: {
+            Text(viewModel.cancelJobMessage)
+        }
         .sheet(isPresented: $showDeliveryComposer) {
             DeliveryComposerSheet { descripcion in
                 await viewModel.createDelivery(descripcion: descripcion)

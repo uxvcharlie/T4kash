@@ -85,7 +85,8 @@ enum StatusTint {
         case Domain.EstadoTrabajo.enProceso: Theme.Color.primary
         case Domain.EstadoTrabajo.pagoEfectivoPendiente: Theme.Color.warning
         case Domain.EstadoTrabajo.finalizado: Theme.Color.success
-        case Domain.EstadoTrabajo.canceladoDisputa: Theme.Color.danger
+        case Domain.EstadoTrabajo.cancelado, Domain.EstadoTrabajo.canceladoDisputa:
+            Theme.Color.danger
         default: Theme.Color.textMuted
         }
     }
@@ -95,6 +96,16 @@ enum StatusTint {
         case Domain.EstadoEntrega.enviada: Theme.Color.primary
         case Domain.EstadoEntrega.aprobada: Theme.Color.success
         case Domain.EstadoEntrega.cambiosSolicitados: Theme.Color.warning
+        default: Theme.Color.textMuted
+        }
+    }
+
+    static func withdrawal(_ estado: String) -> Color {
+        switch estado {
+        case Domain.EstadoRetiro.pendiente: Theme.Color.warning
+        case Domain.EstadoRetiro.enProceso: Theme.Color.primary
+        case Domain.EstadoRetiro.pagado: Theme.Color.success
+        case Domain.EstadoRetiro.rechazado: Theme.Color.danger
         default: Theme.Color.textMuted
         }
     }

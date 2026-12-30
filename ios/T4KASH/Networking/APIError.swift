@@ -86,6 +86,17 @@ enum APIError: LocalizedError, Equatable {
         }
     }
 
+    /// `true` cuando no se sabe si el servidor llegó a hacer el cambio: no contestó, o
+    /// falló al contestar. Repetir la petición podría hacerlo dos veces.
+    static func isUncertain(_ error: Error) -> Bool {
+        guard let apiError = error as? APIError else { return true }
+        switch apiError {
+        case .offline, .timeout, .invalidResponse, .decoding, .unknown: return true
+        case let .server(status, _): return status >= 500
+        default: return false
+        }
+    }
+
     /// Construye el error a partir del código HTTP y el `ProblemDetail` del backend.
     static func fromResponse(status: Int, body: Data) -> APIError {
         let detail = Self.detailMessage(from: body)

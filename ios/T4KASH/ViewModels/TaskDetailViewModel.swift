@@ -48,11 +48,27 @@ final class TaskDetailViewModel {
     var canApply: Bool {
         guard let task, !isOwner else { return false }
         guard task.estaPublicada, !task.esTareaRapida else { return false }
-        return myApplication == nil
+        guard let myApplication else { return true }
+        return Domain.EstadoPostulacion.permiteReintento.contains(myApplication.estadoPostulacion)
+            && remainingAttempts > 0
     }
 
     /// El backend permite hasta 3 intentos por tarea (`ck_postulaciones_numero_intento`).
-    var applicationAttempt: Int { (myApplication?.numeroIntento ?? 0) }
+    var remainingAttempts: Int {
+        max(0, Domain.EstadoPostulacion.maximoIntentos - (myApplication?.numeroIntento ?? 0))
+    }
+
+    /// Hasta que el cliente elija, el estudiante puede echarse atrás.
+    var canWithdrawApplication: Bool { myApplication?.estaPendiente ?? false }
+
+    var withdrawMessage: String {
+        let reintento = switch remainingAttempts {
+        case 0: "Era tu último intento: no vas a poder postularte de nuevo."
+        case 1: "Podés volver a postularte una vez más mientras siga abierta."
+        default: "Podés volver a postularte hasta \(remainingAttempts) veces mientras siga abierta."
+        }
+        return "El cliente ya no te va a poder elegir. " + reintento
+    }
 
     var categoryName: String {
         guard let task else { return "" }
@@ -77,7 +93,10 @@ final class TaskDetailViewModel {
             categories = (try? await categoriesRequest) ?? categories
             let applications = try? await applicationsRequest
             if let applications {
-                myApplication = applications.first { $0.idTarea == taskId }
+                // Cada intento es una postulación aparte: manda el último.
+                myApplication = applications
+                    .filter { $0.idTarea == taskId }
+                    .max { ($0.numeroIntento ?? 0) < ($1.numeroIntento ?? 0) }
             }
         } catch {
             if let message = state.fail(with: error) { actionError = message }
@@ -98,6 +117,18 @@ final class TaskDetailViewModel {
         } catch {
             actionError = ErrorPresenter.message(for: error)
             return false
+        }
+    }
+
+    func withdrawApplication() async {
+        guard let application = myApplication else { return }
+        do {
+            myApplication = try await marketplace.withdrawApplication(id: application.idPostulacion)
+            successMessage = "Retiraste tu postulación."
+        } catch {
+            actionError = ErrorPresenter.message(for: error)
+            // Puede que el cliente ya haya decidido: hay que mostrar en qué quedó.
+            if case .conflict = error as? APIError { await load() }
         }
     }
 

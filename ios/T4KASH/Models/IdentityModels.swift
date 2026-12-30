@@ -223,6 +223,10 @@ struct ResetPasswordRequest: Encodable {
     let nuevaPassword: String
 }
 
+struct DeleteAccountRequest: Encodable {
+    let password: String
+}
+
 struct UpdateUsernameRequest: Encodable {
     let nombreUsuario: String
 }

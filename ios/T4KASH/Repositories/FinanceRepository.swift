@@ -16,6 +16,49 @@ struct FinanceRepository {
         )
     }
 
+    // MARK: - Retiros
+
+    /// `GET /wallet/payout-account` — 204 si todavía no hay una cuenta registrada.
+    func payoutAccount() async throws -> PayoutAccount? {
+        try await client.sendIfPresent(.get("wallet/payout-account"))
+    }
+
+    /// `PUT /wallet/payout-account` — pide la contraseña: con una sesión robada no se
+    /// puede desviar el dinero.
+    func savePayoutAccount(_ request: SavePayoutAccountRequest) async throws -> PayoutAccount {
+        try await client.send(try .json("wallet/payout-account", method: .put, body: request))
+    }
+
+    /// `DELETE /wallet/payout-account`
+    func deletePayoutAccount() async throws {
+        try await client.sendIgnoringResponse(.empty("wallet/payout-account", method: .delete))
+    }
+
+    /// `GET /wallet/withdrawals?page=&size=` — el más nuevo primero.
+    func withdrawals(page: Int, size: Int) async throws -> [Withdrawal] {
+        try await client.send(
+            .get("wallet/withdrawals", query: ["page": "\(page)", "size": "\(size)"])
+        )
+    }
+
+    /// `POST /wallet/withdrawals`
+    func requestWithdrawal(monto: Decimal) async throws -> Withdrawal {
+        try await client.send(
+            try .json(
+                "wallet/withdrawals",
+                method: .post,
+                body: CreateWithdrawalRequest(monto: monto)
+            )
+        )
+    }
+
+    /// `POST /wallet/withdrawals/{id}/cancel` — solo mientras está `PENDIENTE`.
+    func cancelWithdrawal(id: Int) async throws -> Withdrawal {
+        try await client.send(.empty("wallet/withdrawals/\(id)/cancel", method: .post))
+    }
+
+    // MARK: - Pagos
+
     /// `GET /jobs/{id}/payment`
     func payment(jobId: Int) async throws -> Payment {
         try await client.send(.get("jobs/\(jobId)/payment"))

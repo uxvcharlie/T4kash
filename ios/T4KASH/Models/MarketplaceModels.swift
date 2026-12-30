@@ -218,6 +218,10 @@ struct AcceptApplicationRequest: Encodable {
     let metodoPago: String
 }
 
+struct CancelJobRequest: Encodable {
+    let motivo: String?
+}
+
 struct CreateDeliveryRequest: Encodable {
     let descripcionEntrega: String
 }

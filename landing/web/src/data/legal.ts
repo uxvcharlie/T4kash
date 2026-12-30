@@ -113,9 +113,9 @@ const PRIVACY: LegalDoc = {
     {
       title: "Conservar, corregir o borrar tus datos",
       paragraphs: [
-        "En la app Android podés eliminar tu cuenta desde Perfil, en Ajustes, si no tenés trabajos en curso, pagos sin resolver ni saldo. Se borran tu nombre, tu correo, tu usuario, tu verificación de identidad, tus archivos personales y los datos de tu cuenta bancaria.",
+        "Podés eliminar tu cuenta desde la app: en Perfil, entrá a Ajustes, si no tenés trabajos en curso, pagos sin resolver ni saldo. Se borran tu nombre, tu correo, tu usuario, tu verificación de identidad, tus archivos personales y los datos de tu cuenta bancaria.",
         "Se conservan sin tu nombre los pagos, los retiros y los trabajos terminados, con sus mensajes y calificaciones, porque también son parte del registro de la otra persona.",
-        "La app todavía no tiene una opción para descargar tus datos. Desde un iPhone tampoco se puede eliminar la cuenta. En esos casos, pedilo por correo.",
+        "La app todavía no tiene una opción para descargar tus datos: pedilos por correo.",
       ],
       pending: [
         "Cuánto tiempo se conserva cada tipo de dato.",
@@ -172,7 +172,7 @@ const TERMS: LegalDoc = {
         "En los pagos con Pagadito, T4KASH suma 10 % al contratante sobre el precio acordado y descuenta 5 % al estudiante. Por un trabajo de C$ 1,000.00, el contratante paga C$ 1,100.00 y el estudiante recibe C$ 950.00.",
         "Quien contrata tiene 24 horas para pagar desde que acepta una propuesta. Le avisamos antes, y si no paga, el trabajo se cancela.",
         "El pago queda retenido cuando Pagadito lo confirma y se libera cuando el contratante aprueba la entrega.",
-        "Desde la app Android, el estudiante puede pedir el retiro de su saldo a una cuenta bancaria. Lo transfiere una persona de administración, no es automático. El mínimo es de C$ 100.00, o todo el saldo si es menor.",
+        "Desde la app, el estudiante puede pedir el retiro de su saldo a una cuenta bancaria. Lo transfiere una persona de administración, no es automático. El mínimo es de C$ 100.00, o todo el saldo si es menor.",
         "Hoy Pagadito funciona en modo Sandbox: los pagos, las liberaciones, los reembolsos y los retiros son simulados y no mueven dinero real.",
       ],
       pending: [

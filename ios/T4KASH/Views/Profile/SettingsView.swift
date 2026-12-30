@@ -50,6 +50,10 @@ struct SettingsView: View {
                      + "Al cerrar sesión se elimina de aquí y se revoca en el servidor.")
             }
 
+            Section("Privacidad") {
+                NavigationLink("Personas bloqueadas") { BlockedPeopleView() }
+            }
+
             Section {
                 LabeledContent("Servidor", value: AppConfig.apiBaseURL.host() ?? "—")
                 LabeledContent(
@@ -63,6 +67,13 @@ struct SettingsView: View {
             Section {
                 Button("Cerrar sesión", role: .destructive) {
                     confirmLogout = true
+                }
+            }
+
+            Section {
+                NavigationLink { DeleteAccountView() } label: {
+                    Text("Eliminar cuenta")
+                        .foregroundStyle(Theme.Color.danger)
                 }
             }
         }
@@ -87,6 +98,7 @@ struct PublicProfileView: View {
     let username: String
 
     @Environment(AppDependencies.self) private var dependencies
+    @Environment(SessionStore.self) private var session
 
     @State private var state: LoadState<PublicProfile> = .idle
     @State private var actionError: String?
@@ -207,6 +219,13 @@ struct PublicProfileView: View {
         .screenBackground()
         .navigationTitle("Perfil")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let identidad = state.value?.identidad, identidad.idUsuario != session.user?.idUsuario {
+                ToolbarItem(placement: .topBarTrailing) {
+                    PersonSafetyMenu(userId: identidad.idUsuario, nombre: identidad.nombreCompleto)
+                }
+            }
+        }
         .task { await load() }
     }
 

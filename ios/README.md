@@ -157,6 +157,12 @@ recorrer a mano en un Mac o en un iPhone, es esto:
 - [ ] Chat entre dos cuentas y contadores de no leídos.
 - [ ] Panel de administración con una cuenta incluida en
       `APP_AUTH_ADMIN_EMAILS`.
+- [ ] Registrar una cuenta de banco, pedir un retiro, cancelarlo y pedir otro.
+      Repetirlo cortando la conexión justo al pedirlo.
+- [ ] Cancelar un trabajo sin pagar y retirar una postulación.
+- [ ] Bloquear, desbloquear y reportar a una persona desde el perfil y desde el
+      chat.
+- [ ] Eliminar una cuenta con saldo (no debe dejar) y otra sin nada pendiente.
 
 ## Limitaciones conocidas
 
@@ -182,3 +188,5 @@ recorrer a mano en un Mac o en un iPhone, es esto:
    montos del trabajo y de la billetera sí llegan calculados por el backend.
 7. **El mapa general usa marcadores** también para tareas ajenas, aunque sus
    coordenadas llegan aproximadas. La zona solo se dibuja en el detalle.
+8. **Los retiros se atienden desde Android.** En iPhone se piden y se cancelan;
+   tomarlos, pagarlos y rechazarlos como administración no está en iOS.
