@@ -20,6 +20,7 @@ import com.t4kash.api.marketplace.repository.PostulacionRepository;
 import com.t4kash.api.marketplace.repository.RevisionEntregaRepository;
 import com.t4kash.api.marketplace.repository.TareaRepository;
 import com.t4kash.api.marketplace.repository.TrabajoAsignadoRepository;
+import com.t4kash.api.moderation.service.AuditService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -55,6 +56,8 @@ class DeliveryServiceTest {
     private RevisionEntregaRepository revisionRepository;
     @Mock
     private NotificationService notificationService;
+    @Mock
+    private AuditService auditService;
 
     private DeliveryService service;
 
@@ -75,7 +78,9 @@ class DeliveryServiceTest {
                 taskService,
                 jobService,
                 notificationService,
-                null
+                null,
+                new DeadlinePolicy(7, 24),
+                auditService
         );
     }
 
@@ -146,7 +151,9 @@ class DeliveryServiceTest {
                 taskService,
                 new JobService(trabajoRepository, taskService),
                 notificationService,
-                paymentService
+                paymentService,
+                new DeadlinePolicy(7, 24),
+                auditService
         );
         TrabajoAsignado job = job(50, "EN_PROCESO");
         Entrega delivery = delivery(200, 50, "ENVIADA");

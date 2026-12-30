@@ -17,6 +17,8 @@ import java.util.Optional;
 public interface PagoRepository extends JpaRepository<Pago, Integer> {
     Optional<Pago> findByIdTrabajo(Integer idTrabajo);
 
+    boolean existsByIdTrabajoAndEstadoPago(Integer idTrabajo, String estadoPago);
+
     List<Pago> findByIdTrabajoIn(Collection<Integer> idsTrabajo);
 
     long countByEstadoPagoAndFechaConfirmacionBefore(String estadoPago, LocalDateTime fecha);

@@ -20,8 +20,10 @@ import com.t4kash.api.marketplace.repository.ComentarioEntregaRepository;
 import com.t4kash.api.marketplace.repository.EntregaRepository;
 import com.t4kash.api.marketplace.repository.RevisionEntregaRepository;
 import com.t4kash.api.marketplace.repository.TrabajoAsignadoRepository;
+import com.t4kash.api.moderation.service.AuditService;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -38,6 +40,8 @@ public class DeliveryService {
     private static final String ESTADO_ENTREGA_APROBADA = "APROBADA";
     private static final String ESTADO_ENTREGA_CAMBIOS = "CAMBIOS_SOLICITADOS";
     private static final String ESTADO_REVISION_REGISTRADA = "REGISTRADA";
+    /** Si el servidor estuvo dormido y se juntaron mas, siguen en la proxima vuelta. */
+    private static final Pageable BATCH = PageRequest.of(0, 100);
 
     private final EntregaRepository entregaRepository;
     private final ComentarioEntregaRepository comentarioRepository;
@@ -47,8 +51,9 @@ public class DeliveryService {
     private final JobService jobService;
     private final NotificationService notificationService;
     private final PaymentService paymentService;
+    private final DeadlinePolicy deadlinePolicy;
+    private final AuditService auditService;
 
-    @Autowired
     public DeliveryService(
             EntregaRepository entregaRepository,
             ComentarioEntregaRepository comentarioRepository,
@@ -57,7 +62,9 @@ public class DeliveryService {
             TaskService taskService,
             JobService jobService,
             NotificationService notificationService,
-            PaymentService paymentService
+            PaymentService paymentService,
+            DeadlinePolicy deadlinePolicy,
+            AuditService auditService
     ) {
         this.entregaRepository = entregaRepository;
         this.comentarioRepository = comentarioRepository;
@@ -67,6 +74,8 @@ public class DeliveryService {
         this.jobService = jobService;
         this.notificationService = notificationService;
         this.paymentService = paymentService;
+        this.deadlinePolicy = deadlinePolicy;
+        this.auditService = auditService;
     }
 
     @Transactional
@@ -104,7 +113,7 @@ public class DeliveryService {
                 TipoNotificacion.TRABAJO,
                 trabajo.getIdTrabajo()
         );
-        return deliveryResponse(savedDelivery);
+        return deliveryResponse(savedDelivery, trabajo);
     }
 
     @Transactional(readOnly = true)
@@ -113,7 +122,7 @@ public class DeliveryService {
         jobService.requireJobParticipant(trabajo, currentUserId);
         List<Entrega> deliveries = entregaRepository
                 .findByIdTrabajoOrderByFechaEntregaDesc(idTrabajo);
-        return deliveryResponses(deliveries);
+        return deliveryResponses(deliveries, trabajo);
     }
 
     @Transactional
@@ -129,23 +138,7 @@ public class DeliveryService {
         }
         Tarea task = taskService.findTaskEntity(trabajo.getIdTarea());
         taskService.requireTaskOwner(task, currentUserId);
-        boolean finished = paymentService == null
-                || paymentService.releaseForApprovedDelivery(trabajo);
-        entrega.setEstadoEntrega(ESTADO_ENTREGA_APROBADA);
-        revisionRepository.save(createReview(
-                entrega,
-                currentUserId,
-                ESTADO_ENTREGA_APROBADA,
-                null
-        ));
-        trabajo.setEstadoTrabajo(
-                finished
-                        ? ESTADO_TRABAJO_FINALIZADO
-                        : PaymentService.JOB_CASH_CONFIRMATION_PENDING
-        );
-
-        trabajoRepository.save(trabajo);
-        Entrega savedDelivery = entregaRepository.save(entrega);
+        boolean finished = approve(entrega, trabajo, currentUserId, null);
         notificationService.create(
                 trabajo.getIdEstudiante(),
                 "Entrega aprobada",
@@ -155,7 +148,120 @@ public class DeliveryService {
                 TipoNotificacion.TRABAJO,
                 trabajo.getIdTrabajo()
         );
-        return deliveryResponse(savedDelivery);
+        return deliveryResponse(entrega, trabajo);
+    }
+
+    /** Devuelve false si falta que el estudiante confirme el efectivo. */
+    private boolean approve(Entrega entrega, TrabajoAsignado trabajo, Integer reviewerId, String observation) {
+        boolean finished = paymentService == null
+                || paymentService.releaseForApprovedDelivery(trabajo);
+        entrega.setEstadoEntrega(ESTADO_ENTREGA_APROBADA);
+        revisionRepository.save(createReview(
+                entrega,
+                reviewerId,
+                ESTADO_ENTREGA_APROBADA,
+                observation
+        ));
+        trabajo.setEstadoTrabajo(
+                finished
+                        ? ESTADO_TRABAJO_FINALIZADO
+                        : PaymentService.JOB_CASH_CONFIRMATION_PENDING
+        );
+        trabajoRepository.save(trabajo);
+        entregaRepository.save(entrega);
+        return finished;
+    }
+
+    @Transactional(readOnly = true)
+    public List<Integer> findUnansweredToWarn() {
+        return deadlinePolicy.approvesByTime()
+                ? entregaRepository.findUnansweredWithoutNotice(
+                        deadlinePolicy.approvalNoticeCutoff(LocalDateTime.now()), BATCH
+                )
+                : List.of();
+    }
+
+    @Transactional(readOnly = true)
+    public List<Integer> findUnansweredPastDeadline() {
+        LocalDateTime now = LocalDateTime.now();
+        return deadlinePolicy.approvesByTime()
+                ? entregaRepository.findUnansweredNoticedBefore(
+                        now.minus(DeadlinePolicy.APPROVAL_NOTICE), deadlinePolicy.approvalStartCutoff(now), BATCH
+                )
+                : List.of();
+    }
+
+    @Transactional
+    public boolean warnAboutUnansweredDelivery(Integer idEntrega) {
+        Entrega entrega = findDeliveryForUpdate(idEntrega);
+        TrabajoAsignado trabajo = jobService.findJobEntityForUpdate(entrega.getIdTrabajo());
+        if (entrega.getFechaAvisoAprobacion() != null || approvalDeadline(entrega, trabajo) == null) {
+            return false;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        entrega.setFechaAvisoAprobacion(now);
+        entregaRepository.save(entrega);
+        Tarea task = taskService.findTaskEntity(trabajo.getIdTarea());
+        notificationService.create(
+                task.getIdCliente(),
+                "Revisá una entrega",
+                "Si no respondés antes del " + DeadlinePolicy.readable(deadlinePolicy.approvalDeadline(entrega, now))
+                        + ", la entrega de " + task.getTitulo()
+                        + " se aprueba sola y el pago se libera. Podés aprobarla, pedir cambios o abrir una disputa.",
+                TipoNotificacion.TRABAJO,
+                trabajo.getIdTrabajo()
+        );
+        return true;
+    }
+
+    /**
+     * El cliente no respondio a tiempo. Se vuelve a revisar todo con las filas bloqueadas, porque
+     * pudo responder o abrir una disputa mientras tanto; si gano la disputa, liberar el pago falla.
+     */
+    @Transactional
+    public boolean approveUnanswered(Integer idEntrega) {
+        Entrega entrega = findDeliveryForUpdate(idEntrega);
+        TrabajoAsignado trabajo = jobService.findJobEntityForUpdate(entrega.getIdTrabajo());
+        LocalDateTime deadline = approvalDeadline(entrega, trabajo);
+        if (entrega.getFechaAvisoAprobacion() == null
+                || deadline == null
+                || deadline.isAfter(LocalDateTime.now())) {
+            return false;
+        }
+        approve(entrega, trabajo, null, "Aprobada automáticamente: el cliente no respondió a tiempo.");
+        auditService.record(
+                null, "APROBAR_ENTREGA_AUTOMATICA", "entregas", idEntrega,
+                Map.of("estadoEntrega", ESTADO_ENTREGA_ENVIADA),
+                Map.of("estadoEntrega", ESTADO_ENTREGA_APROBADA, "fechaAviso", entrega.getFechaAvisoAprobacion().toString()),
+                null, null
+        );
+        Tarea task = taskService.findTaskEntity(trabajo.getIdTarea());
+        notificationService.create(
+                trabajo.getIdEstudiante(),
+                "Tu pago se liberó",
+                "El cliente no respondió a tiempo, así que aprobamos tu entrega de " + task.getTitulo() + ".",
+                TipoNotificacion.TRABAJO,
+                trabajo.getIdTrabajo()
+        );
+        notificationService.create(
+                task.getIdCliente(),
+                "Entrega aprobada sin respuesta",
+                "Pasó el plazo para revisar la entrega de " + task.getTitulo()
+                        + ", así que se aprobó y el pago se liberó al estudiante.",
+                TipoNotificacion.TRABAJO,
+                trabajo.getIdTrabajo()
+        );
+        return true;
+    }
+
+    /** Null si esta entrega no se aprueba por tiempo: solo cuenta mientras hay dinero retenido. */
+    private LocalDateTime approvalDeadline(Entrega entrega, TrabajoAsignado trabajo) {
+        boolean waiting = deadlinePolicy.approvesByTime()
+                && ESTADO_ENTREGA_ENVIADA.equals(entrega.getEstadoEntrega())
+                && ESTADO_TRABAJO_EN_PROCESO.equals(trabajo.getEstadoTrabajo())
+                && paymentService != null
+                && paymentService.holdsFunds(trabajo.getIdTrabajo());
+        return waiting ? deadlinePolicy.approvalDeadline(entrega, LocalDateTime.now()) : null;
     }
 
     @Transactional
@@ -193,7 +299,7 @@ public class DeliveryService {
                 TipoNotificacion.TRABAJO,
                 trabajo.getIdTrabajo()
         );
-        return deliveryResponse(savedDelivery);
+        return deliveryResponse(savedDelivery, trabajo);
     }
 
     @Transactional
@@ -228,7 +334,7 @@ public class DeliveryService {
                 TipoNotificacion.TRABAJO,
                 trabajo.getIdTrabajo()
         );
-        return deliveryResponse(entrega);
+        return deliveryResponse(entrega, trabajo);
     }
 
     private Entrega findDelivery(Integer idEntrega) {
@@ -257,7 +363,7 @@ public class DeliveryService {
         return review;
     }
 
-    private DeliveryResponse deliveryResponse(Entrega delivery) {
+    private DeliveryResponse deliveryResponse(Entrega delivery, TrabajoAsignado job) {
         List<DeliveryCommentResponse> comments = comentarioRepository
                 .findByIdEntregaOrderByFechaComentarioAsc(delivery.getIdEntrega())
                 .stream()
@@ -268,10 +374,10 @@ public class DeliveryService {
                 .stream()
                 .map(DeliveryReviewResponse::fromEntity)
                 .toList();
-        return DeliveryResponse.fromEntity(delivery, comments, reviews);
+        return DeliveryResponse.fromEntity(delivery, comments, reviews, approvalDeadline(delivery, job));
     }
 
-    private List<DeliveryResponse> deliveryResponses(List<Entrega> deliveries) {
+    private List<DeliveryResponse> deliveryResponses(List<Entrega> deliveries, TrabajoAsignado job) {
         if (deliveries.isEmpty()) {
             return List.of();
         }
@@ -290,7 +396,8 @@ public class DeliveryService {
                 .map(delivery -> DeliveryResponse.fromEntity(
                         delivery,
                         commentsByDelivery.getOrDefault(delivery.getIdEntrega(), List.of()),
-                        reviewsByDelivery.getOrDefault(delivery.getIdEntrega(), List.of())
+                        reviewsByDelivery.getOrDefault(delivery.getIdEntrega(), List.of()),
+                        approvalDeadline(delivery, job)
                 ))
                 .toList();
     }

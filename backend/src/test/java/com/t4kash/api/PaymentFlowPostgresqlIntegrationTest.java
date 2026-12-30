@@ -7,6 +7,7 @@ import com.t4kash.api.finance.service.PagaditoClient;
 import com.t4kash.api.finance.service.PagaditoWebhookVerifier;
 import com.t4kash.api.finance.service.PaymentService;
 import com.t4kash.api.identity.service.VerificationEmailService;
+import com.t4kash.api.maintenance.DeadlineJobs;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -32,6 +33,8 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -49,6 +52,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -95,6 +99,9 @@ class PaymentFlowPostgresqlIntegrationTest {
 
     @Autowired
     private PaymentService paymentService;
+
+    @Autowired
+    private DeadlineJobs deadlineJobs;
 
     @MockitoBean
     private VerificationEmailService emailService;
@@ -508,6 +515,274 @@ class PaymentFlowPostgresqlIntegrationTest {
         cancel(delivered, delivered.student(), "").andExpect(status().isConflict());
         assertThat(paymentState(delivered)).isEqualTo("PAGO_EXTERNO_CONFIRMADO");
         assertThat(jobState(delivered)).isEqualTo("FINALIZADO");
+    }
+
+    // --- Plazos ---------------------------------------------------------------
+
+    @Test
+    void anUnansweredDeliveryIsApprovedAndPaidAfterSevenDaysWithNotice() throws Exception {
+        Job job = heldJob();
+        Integer deliveryId = deliver(job);
+        assertClose(approvalDeadline(job), LocalDateTime.now().plusDays(7));
+
+        age("entregas", "fecha_entrega", "4 days 23 hours", "id_entrega", deliveryId);
+        deadlineJobs.approveUnansweredDeliveries();
+        assertThat(notices(job.client(), "TRABAJO", job.jobId())).doesNotContain("Revisá una entrega");
+
+        age("entregas", "fecha_entrega", "2 hours", "id_entrega", deliveryId);
+        deadlineJobs.approveUnansweredDeliveries();
+        deadlineJobs.approveUnansweredDeliveries();
+        assertThat(notices(job.client(), "TRABAJO", job.jobId())).containsOnlyOnce("Revisá una entrega");
+        assertThat(paymentState(job)).isEqualTo("FONDOS_RETENIDOS");
+
+        age("entregas", "fecha_entrega", "2 days", "id_entrega", deliveryId);
+        age("entregas", "fecha_aviso_aprobacion", "2 days", "id_entrega", deliveryId);
+        deadlineJobs.approveUnansweredDeliveries();
+
+        assertThat(List.of(paymentState(job), jobState(job))).containsExactly("PAGO_LIBERADO", "FINALIZADO");
+        wallet(job.student()).andExpect(jsonPath("$.balanceDisponible").value(95.00));
+        assertThat(notices(job.student(), "TRABAJO", job.jobId())).contains("Tu pago se liberó");
+        assertThat(notices(job.client(), "TRABAJO", job.jobId())).contains("Entrega aprobada sin respuesta");
+        // Nadie la aprobo: no se le atribuye al cliente.
+        deliveries(job)
+                .andExpect(jsonPath("$[0].estadoEntrega").value("APROBADA"))
+                .andExpect(jsonPath("$[0].fechaAprobacionAutomatica").value(Matchers.nullValue()))
+                .andExpect(jsonPath("$[0].revisiones[0].idUsuarioRevisa").value(Matchers.nullValue()))
+                .andExpect(jsonPath("$[0].revisiones[0].observacion").isNotEmpty());
+        assertThat(jdbcTemplate.queryForList(
+                "SELECT id_usuario FROM auditoria_sistema WHERE accion = 'APROBAR_ENTREGA_AUTOMATICA' AND id_registro_afectado = ?",
+                Integer.class, deliveryId
+        )).containsExactly((Integer) null);
+    }
+
+    /** Render gratis duerme el servidor: el aviso puede salir cuando los siete dias ya pasaron. */
+    @Test
+    void aLateNoticeStillGivesTheClientTwoDays() throws Exception {
+        Job job = heldJob();
+        Integer deliveryId = deliver(job);
+        age("entregas", "fecha_entrega", "30 days", "id_entrega", deliveryId);
+
+        deadlineJobs.approveUnansweredDeliveries();
+        deadlineJobs.approveUnansweredDeliveries();
+        assertThat(paymentState(job)).isEqualTo("FONDOS_RETENIDOS");
+        assertClose(approvalDeadline(job), LocalDateTime.now().plusDays(2));
+
+        age("entregas", "fecha_aviso_aprobacion", "47 hours", "id_entrega", deliveryId);
+        deadlineJobs.approveUnansweredDeliveries();
+        assertThat(paymentState(job)).isEqualTo("FONDOS_RETENIDOS");
+
+        age("entregas", "fecha_aviso_aprobacion", "1 hour", "id_entrega", deliveryId);
+        deadlineJobs.approveUnansweredDeliveries();
+        assertThat(paymentState(job)).isEqualTo("PAGO_LIBERADO");
+    }
+
+    @Test
+    void anAnsweredDisputedOrCashDeliveryIsNeverApprovedByTime() throws Exception {
+        Job disputed = heldJob();
+        Integer disputedDelivery = deliver(disputed);
+        openDispute(disputed.client(), disputed);
+        Job withChanges = heldJob();
+        Integer returned = deliver(withChanges);
+        send(post("/api/deliveries/{id}/request-changes", returned), withChanges.client(),
+                "{\"observacion\":\"Falta la segunda parte.\"}");
+        Job cash = cashJob();
+        Integer cashDelivery = deliver(cash);
+        for (Integer deliveryId : List.of(disputedDelivery, returned, cashDelivery)) {
+            age("entregas", "fecha_entrega", "30 days", "id_entrega", deliveryId);
+            jdbcTemplate.update(
+                    "UPDATE entregas SET fecha_aviso_aprobacion = LOCALTIMESTAMP - interval '5 days' WHERE id_entrega = ?",
+                    deliveryId
+            );
+        }
+        // Corregir la entrega empieza la cuenta de nuevo.
+        deliver(withChanges);
+
+        deadlineJobs.approveUnansweredDeliveries();
+
+        assertThat(List.of(paymentState(disputed), jobState(disputed))).containsExactly("EN_DISPUTA", "EN_PROCESO");
+        assertThat(List.of(paymentState(withChanges), jobState(withChanges)))
+                .containsExactly("FONDOS_RETENIDOS", "EN_PROCESO");
+        assertClose(approvalDeadline(withChanges), LocalDateTime.now().plusDays(7));
+        assertThat(List.of(paymentState(cash), jobState(cash)))
+                .containsExactly("PAGO_EXTERNO_PENDIENTE", "EN_PROCESO");
+        deliveries(cash).andExpect(jsonPath("$[0].fechaAprobacionAutomatica").value(Matchers.nullValue()));
+    }
+
+    @Test
+    void disputingWhileTheDeadlineArrivesHasASingleWinner() throws Exception {
+        for (int round = 0; round < 5; round++) {
+            Job job = heldJob();
+            Integer deliveryId = deliver(job);
+            age("entregas", "fecha_entrega", "8 days", "id_entrega", deliveryId);
+            jdbcTemplate.update(
+                    "UPDATE entregas SET fecha_aviso_aprobacion = LOCALTIMESTAMP - interval '3 days' WHERE id_entrega = ?",
+                    deliveryId
+            );
+            CyclicBarrier start = new CyclicBarrier(2);
+            Callable<Integer> dispute = () -> {
+                start.await(20, TimeUnit.SECONDS);
+                return mockMvc.perform(post("/api/payments/{id}/disputes", job.paymentId())
+                        .header(HttpHeaders.AUTHORIZATION, job.client().bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"motivo":"Entrega","descripcion":"No corresponde a lo que pedí.",
+                                 "solucionSolicitada":"REEMBOLSO_CLIENTE"}
+                                """)).andReturn().getResponse().getStatus();
+            };
+            Callable<Integer> deadline = () -> {
+                start.await(20, TimeUnit.SECONDS);
+                return deadlineJobs.approveUnansweredDeliveries();
+            };
+
+            boolean disputed;
+            try (var executor = Executors.newFixedThreadPool(2)) {
+                List<Future<Integer>> results = executor.invokeAll(List.of(dispute, deadline));
+                results.get(1).get();
+                int answer = results.get(0).get();
+                assertThat(answer).isIn(200, 409);
+                disputed = answer == 200;
+            }
+
+            assertThat(List.of(paymentState(job), jobState(job))).isEqualTo(disputed
+                    ? List.of("EN_DISPUTA", "EN_PROCESO")
+                    : List.of("PAGO_LIBERADO", "FINALIZADO"));
+            wallet(job.student()).andExpect(jsonPath("$.balanceDisponible").value(disputed ? 0.00 : 95.00));
+        }
+    }
+
+    @Test
+    void anUnpaidJobIsCancelledAfterADayWithNotice() throws Exception {
+        Job job = pendingJob();
+        assertClose(paymentDeadline(job), LocalDateTime.now().plusHours(24));
+
+        age("trabajos_asignados", "fecha_inicio", "19 hours", "id_trabajo", job.jobId());
+        deadlineJobs.cancelUnpaidJobs();
+        assertThat(notices(job.client(), "TRABAJO", job.jobId())).doesNotContain("Falta tu pago");
+
+        age("trabajos_asignados", "fecha_inicio", "2 hours", "id_trabajo", job.jobId());
+        deadlineJobs.cancelUnpaidJobs();
+        deadlineJobs.cancelUnpaidJobs();
+        assertThat(notices(job.client(), "TRABAJO", job.jobId())).containsOnlyOnce("Falta tu pago");
+        assertThat(jobState(job)).isEqualTo("PENDIENTE_PAGO");
+
+        age("trabajos_asignados", "fecha_inicio", "4 hours", "id_trabajo", job.jobId());
+        age("trabajos_asignados", "fecha_aviso_pago", "4 hours", "id_trabajo", job.jobId());
+        deadlineJobs.cancelUnpaidJobs();
+
+        assertThat(List.of(paymentState(job), jobState(job))).containsExactly("CANCELADO", "CANCELADO");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT estado_tarea FROM tareas WHERE id_tarea = ?", String.class, taskOf(job)
+        )).isEqualTo("CANCELADA");
+        assertThat(paymentDeadline(job)).isNull();
+        for (Session person : List.of(job.client(), job.student())) {
+            assertThat(notices(person, "TRABAJO", job.jobId())).contains("Trabajo cancelado por falta de pago");
+        }
+        checkout(job).andExpect(status().isConflict());
+        // Los dos cupos del estudiante vuelven a estar libres.
+        assignAnotherJob(job.student());
+        assignAnotherJob(job.student());
+    }
+
+    @Test
+    void theDeadlineFindsOutThatTheClientHasJustPaid() throws Exception {
+        Job job = overdueJobWithAnExpiredLink();
+        providerReports(column(job, "referencia_proveedor"), "COMPLETED");
+
+        deadlineJobs.cancelUnpaidJobs();
+
+        assertThat(List.of(paymentState(job), jobState(job))).containsExactly("FONDOS_RETENIDOS", "EN_PROCESO");
+    }
+
+    @Test
+    void aJobIsNotCancelledWhileItCouldStillBeGettingPaid() throws Exception {
+        Job job = overdueJobWithAnExpiredLink();
+        String token = column(job, "referencia_proveedor");
+
+        when(pagaditoClient.getStatus(eq(token))).thenThrow(new PaymentProviderException("Sin respuesta"));
+        deadlineJobs.cancelUnpaidJobs();
+        assertThat(jobState(job)).isEqualTo("PENDIENTE_PAGO");
+
+        // El cliente acaba de abrir el enlace: todavia tiene sus diez minutos.
+        reset(pagaditoClient);
+        providerReports(token, "REGISTERED");
+        jdbcTemplate.update(
+                "UPDATE pagos SET fecha_expiracion = LOCALTIMESTAMP + interval '5 minutes' WHERE id_pago = ?",
+                job.paymentId()
+        );
+        deadlineJobs.cancelUnpaidJobs();
+        assertThat(jobState(job)).isEqualTo("PENDIENTE_PAGO");
+
+        expireCheckout(job);
+        deadlineJobs.cancelUnpaidJobs();
+        assertThat(jobState(job)).isEqualTo("CANCELADO");
+    }
+
+    private Job overdueJobWithAnExpiredLink() throws Exception {
+        Job job = pendingJob();
+        checkout(job).andExpect(status().isOk());
+        expireCheckout(job);
+        jdbcTemplate.update(
+                """
+                UPDATE trabajos_asignados SET fecha_inicio = LOCALTIMESTAMP - interval '2 days',
+                       fecha_aviso_pago = LOCALTIMESTAMP - interval '1 day'
+                WHERE id_trabajo = ?
+                """,
+                job.jobId()
+        );
+        return job;
+    }
+
+    private Integer deliver(Job job) throws Exception {
+        return JsonPath.read(send(
+                post("/api/jobs/{id}/deliveries", job.jobId()), job.student(),
+                "{\"descripcionEntrega\":\"Trabajo terminado.\"}"
+        ), "$.idEntrega");
+    }
+
+    private ResultActions deliveries(Job job) throws Exception {
+        return mockMvc.perform(get("/api/jobs/{id}/deliveries", job.jobId())
+                .header(HttpHeaders.AUTHORIZATION, job.client().bearer())).andExpect(status().isOk());
+    }
+
+    private LocalDateTime approvalDeadline(Job job) throws Exception {
+        return date(JsonPath.read(
+                deliveries(job).andReturn().getResponse().getContentAsString(), "$[0].fechaAprobacionAutomatica"
+        ));
+    }
+
+    private LocalDateTime paymentDeadline(Job job) throws Exception {
+        List<String> dates = JsonPath.read(
+                mockMvc.perform(get("/api/jobs").header(HttpHeaders.AUTHORIZATION, job.client().bearer()))
+                        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),
+                "$[?(@.idTrabajo == %d)].fechaLimitePago".formatted(job.jobId())
+        );
+        assertThat(dates).hasSize(1);
+        return date(dates.getFirst());
+    }
+
+    private static LocalDateTime date(String value) {
+        return value == null ? null : LocalDateTime.parse(value);
+    }
+
+    private static void assertClose(LocalDateTime actual, LocalDateTime expected) {
+        assertThat(actual).isNotNull();
+        assertThat(Duration.between(actual, expected).abs()).isLessThan(Duration.ofMinutes(2));
+    }
+
+    /** Corre una fecha hacia atras: es lo mismo que dejar pasar el tiempo. */
+    private void age(String table, String column, String interval, String key, Integer id) {
+        assertThat(jdbcTemplate.update(
+                "UPDATE %1$s SET %2$s = %2$s - interval '%3$s' WHERE %4$s = ? AND %2$s IS NOT NULL"
+                        .formatted(table, column, interval, key),
+                id
+        )).isEqualTo(1);
+    }
+
+    private List<String> notices(Session person, String type, Integer reference) {
+        return jdbcTemplate.queryForList(
+                "SELECT titulo FROM notificaciones WHERE id_usuario = ? AND tipo = ? AND id_referencia = ?",
+                String.class, person.userId(), type, reference
+        );
     }
 
     private record Session(Integer userId, String token) {

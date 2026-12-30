@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -29,20 +30,23 @@ public class JobService {
     private final TrabajoAsignadoRepository trabajoRepository;
     private final TaskService taskService;
     private final PagoRepository paymentRepository;
+    private final DeadlinePolicy deadlinePolicy;
 
     @Autowired
     public JobService(
             TrabajoAsignadoRepository trabajoRepository,
             TaskService taskService,
-            PagoRepository paymentRepository
+            PagoRepository paymentRepository,
+            DeadlinePolicy deadlinePolicy
     ) {
         this.trabajoRepository = trabajoRepository;
         this.taskService = taskService;
         this.paymentRepository = paymentRepository;
+        this.deadlinePolicy = deadlinePolicy;
     }
 
     public JobService(TrabajoAsignadoRepository trabajoRepository, TaskService taskService) {
-        this(trabajoRepository, taskService, null);
+        this(trabajoRepository, taskService, null, null);
     }
 
     @Transactional(readOnly = true)
@@ -61,9 +65,11 @@ public class JobService {
                 .findByIdTrabajoIn(jobs.stream().map(TrabajoAsignado::getIdTrabajo).toList())
                 .stream()
                 .collect(Collectors.toMap(Pago::getIdTrabajo, Function.identity()));
+        LocalDateTime now = LocalDateTime.now();
         return jobs.stream()
                 .map(job -> {
-                    JobResponse response = JobResponse.fromEntity(job, tasks.get(job.getIdTarea()));
+                    JobResponse response = JobResponse.fromEntity(job, tasks.get(job.getIdTarea()))
+                            .withPaymentDeadline(deadlinePolicy.paymentDeadline(job, now));
                     Pago payment = payments.get(job.getIdTrabajo());
                     return payment == null
                             ? response

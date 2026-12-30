@@ -18,7 +18,8 @@ public record JobResponse(
         PaymentResponse pago,
         Integer idCliente,
         String tituloTarea,
-        PublicIdentityResponse cliente
+        PublicIdentityResponse cliente,
+        LocalDateTime fechaLimitePago
 ) {
     public static JobResponse fromEntity(TrabajoAsignado trabajo, Tarea tarea) {
         return new JobResponse(
@@ -32,6 +33,7 @@ public record JobResponse(
                 null,
                 tarea.getIdCliente(),
                 tarea.getTitulo(),
+                null,
                 null
         );
     }
@@ -43,7 +45,7 @@ public record JobResponse(
         return new JobResponse(
                 idTrabajo, idTarea, idEstudiante, fechaInicio,
                 fechaEntregaEsperada, estadoTrabajo, publicStudent, pago,
-                idCliente, tituloTarea, publicClient
+                idCliente, tituloTarea, publicClient, fechaLimitePago
         );
     }
 
@@ -51,7 +53,15 @@ public record JobResponse(
         return new JobResponse(
                 idTrabajo, idTarea, idEstudiante, fechaInicio,
                 fechaEntregaEsperada, estadoTrabajo, estudiante, payment,
-                idCliente, tituloTarea, cliente
+                idCliente, tituloTarea, cliente, fechaLimitePago
+        );
+    }
+
+    public JobResponse withPaymentDeadline(LocalDateTime deadline) {
+        return new JobResponse(
+                idTrabajo, idTarea, idEstudiante, fechaInicio,
+                fechaEntregaEsperada, estadoTrabajo, estudiante, pago,
+                idCliente, tituloTarea, cliente, deadline
         );
     }
 }

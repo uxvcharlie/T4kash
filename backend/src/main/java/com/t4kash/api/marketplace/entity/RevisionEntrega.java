@@ -20,7 +20,8 @@ public class RevisionEntrega {
     @Column(name = "id_entrega", nullable = false)
     private Integer idEntrega;
 
-    @Column(name = "id_usuario_revisa", nullable = false)
+    /** Null si nadie la reviso y se aprobo por tiempo. */
+    @Column(name = "id_usuario_revisa")
     private Integer idUsuarioRevisa;
 
     @Column(name = "resultado_revision", nullable = false, length = 40)
